@@ -10,7 +10,9 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileCopyEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
@@ -22,6 +24,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Records IDE writes originating in this MCP call, including both sides of VFS renames and moves. */
 internal class RefactoringWriteJournal(private val root: Path) {
+    enum class FileChange { ADDED, REMOVED }
+
+    private val structuralChanges = ConcurrentHashMap<Path, FileChange>()
     private val paths = ConcurrentHashMap.newKeySet<Path>()
     private val externalPaths = ConcurrentHashMap.newKeySet<Path>()
     private val concurrentPaths = ConcurrentHashMap.newKeySet<Path>()
@@ -41,13 +46,16 @@ internal class RefactoringWriteJournal(private val root: Path) {
                     if (event.file?.isDirectory == true || event is VFileCreateEvent && event.isDirectory) return@forEach
                     when {
                         event is VFileMoveEvent -> {
-                            observe(event.oldPath, event.file)
-                            observe(event.newPath, event.file)
+                            observe(event.oldPath, event.file, FileChange.REMOVED)
+                            observe(event.newPath, event.file, FileChange.ADDED)
                         }
                         event is VFilePropertyChangeEvent -> if (event.isRename) {
-                            observe(event.oldPath, event.file)
-                            observe(event.newPath, event.file)
+                            observe(event.oldPath, event.file, FileChange.REMOVED)
+                            observe(event.newPath, event.file, FileChange.ADDED)
                         }
+                        event is VFileCreateEvent -> observe(event.path, event.file, FileChange.ADDED)
+                        event is VFileCopyEvent -> observe(event.path, null, FileChange.ADDED)
+                        event is VFileDeleteEvent -> observe(event.path, event.file, FileChange.REMOVED)
                         else -> observe(event.path, event.file)
                     }
                 }
@@ -89,11 +97,22 @@ internal class RefactoringWriteJournal(private val root: Path) {
         check(snapshot() == snapshot) { "The refactoring's files changed during Git verification." }
     }
 
-    private fun observe(pathString: String, file: VirtualFile?) {
+    fun expectedStaging(snapshot: Map<String, String?>, tracked: Set<String>): Map<String, Char> = buildMap {
+        for ((path, fingerprint) in snapshot) {
+            when (structuralChanges[root.resolve(path)]) {
+                FileChange.ADDED -> if (path !in tracked && fingerprint != null) put(path, 'A')
+                FileChange.REMOVED -> if (path in tracked && fingerprint == null) put(path, 'D')
+                null -> Unit
+            }
+        }
+    }
+
+    private fun observe(pathString: String, file: VirtualFile?, structural: FileChange? = null) {
         val path = Path.of(pathString).toAbsolutePath().normalize()
         if (active.get() === this) {
             if (path.startsWith(root)) {
                 paths.add(path)
+                if (structural != null) structuralChanges[path] = structural
                 if (file != null) files.add(file)
             } else {
                 externalPaths.add(path)

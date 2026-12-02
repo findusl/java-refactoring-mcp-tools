@@ -20,8 +20,9 @@ installed tool in IDEA.
    plugin in `build/e2e-sandbox`, opens that project, enables the built-in MCP Server on port 3001,
    and trusts only this generated project. The fixture starts from a clean Git baseline.
    For a headless sandbox, pass `-Pe2eHeadless=true` and choose a free port with `-Pe2eMcpPort`.
-3. Wait for IDEA and the MCP endpoint to become ready; do not use a fixed sleep. Connect to
-   `http://127.0.0.1:3001/stream` and retain one MCP session for the whole acceptance run.
+3. Wait for IDEA to finish project configuration. For the headless sandbox, wait until the log
+   says `MCP Server started` after configuration. Connect to `http://127.0.0.1:3001/stream`
+   using the configured port and retain one MCP session for the whole acceptance run.
 4. Call `tools/list`. Determine the complete current Java-tool name set from
    `JavaRefactorToolset`/`ReflectionToolsProvider`, then compare it with the retained-session
    runtime result. Require every registered Java tool, including existing tools unrelated to the

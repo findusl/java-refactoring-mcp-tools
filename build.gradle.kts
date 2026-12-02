@@ -151,6 +151,12 @@ val demoWorkspace = layout.buildDirectory.dir("demo-workspace")
 val demoSandbox = layout.buildDirectory.dir("demo-sandbox")
 
 fun seedFixtureCheckout(workspace: Directory) {
+    for (wrapper in listOf("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties")) {
+        val source = layout.projectDirectory.file(wrapper).asFile
+        val destination = workspace.file(wrapper).asFile
+        source.copyTo(destination)
+        if (source.canExecute()) destination.setExecutable(true)
+    }
     workspace.file(".gitignore").asFile.writeText(".idea/\n*.iml\n.gradle/\n.kotlin/\nbuild/\n")
     val baselineCommands = listOf(
         listOf("init", "--quiet", "-b", "main"),

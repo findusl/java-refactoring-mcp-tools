@@ -54,7 +54,7 @@ class GuardedJavaRenameTest : LightJavaCodeInsightFixtureTestCase() {
 
     override fun tearDown() {
         try {
-            listOf(".git", ".gitignore", "GuardWidget.java", "GuardCaller.java", "RenamedWidget.java", "scratch.txt")
+            listOf(".git", ".gitignore", "GuardWidget.java", "GuardCaller.java", "RenamedWidget.java", "FinalWidget.java", "scratch.txt")
                 .forEach { root.resolve(it).toFile().deleteRecursively() }
         } finally {
             super.tearDown()
@@ -139,12 +139,19 @@ class GuardedJavaRenameTest : LightJavaCodeInsightFixtureTestCase() {
         assertEquals(baseline, git("rev-parse", "HEAD").trim())
         assertTrue(Files.exists(root.resolve("RenamedWidget.java")))
         assertTrue(git("diff", "--staged", "--name-only", "--no-renames").contains("RenamedWidget.java"))
-        assertEquals(result.gitError, rename("AnotherWidget").gitError)
+        assertEquals(McpRefactoringErrorCode.GIT_WORKTREE_DIRTY, rename("FinalWidget", oldName = "RenamedWidget").code)
+
+        Files.delete(hook)
+        git("commit", "--quiet", "-m", "Recover fixture manually")
+        val recovered = rename("FinalWidget", oldName = "RenamedWidget")
+        assertTrue(recovered.toJson(), recovered.ok)
+        assertEquals(recovered.gitCommitSha, git("rev-parse", "HEAD").trim())
     }
 
-    private fun rename(newName: String, checkoutPath: Path = root): McpRefactoringResult = runExecutorOffEdt {
-        val json = JavaRefactoringGitGuard.run(project, checkoutPath.toString(), "GuardWidget.java", "java_rename") {
-            JavaRenameOperation().execute(project, "GuardWidget.java", SourceRange(1, 14, 1, 25), newName)
+    private fun rename(newName: String, checkoutPath: Path = root, oldName: String = "GuardWidget"): McpRefactoringResult = runExecutorOffEdt {
+        val source = "$oldName.java"
+        val json = JavaRefactoringGitGuard.run(project, checkoutPath.toString(), source, "java_rename") {
+            JavaRenameOperation().execute(project, source, SourceRange(1, 14, 1, 14 + oldName.length), newName)
         }
         McpRefactoringResult.fromJson(json)
     }

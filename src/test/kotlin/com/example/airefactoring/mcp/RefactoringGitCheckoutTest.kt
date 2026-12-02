@@ -51,6 +51,33 @@ class RefactoringGitCheckoutTest : TestCase() {
         assertEquals(emptyList<RefactoringGitCheckout.Change>(), checkout.changes())
     }
 
+    fun testVerifiedIntellijFileStagingIsAccepted() {
+        Files.delete(root.resolve("Old.java"))
+        Files.writeString(root.resolve("New.java"), "class New {}\n")
+        git("add", "--all", "Old.java", "New.java")
+
+        val paths = mapOf("Old.java" to 'D', "New.java" to 'A')
+        val sha = checkout.commit(baseline, paths.keys, "java_rename", paths) {}
+
+        assertEquals(sha, checkout.head().sha)
+        assertEquals(emptyList<RefactoringGitCheckout.Change>(), checkout.changes())
+    }
+
+    fun testDivergentNativePathStagingIsPreservedForInspection() {
+        Files.delete(root.resolve("Old.java"))
+        Files.writeString(root.resolve("New.java"), "class DifferentFromNativeResult {}\n")
+        git("add", "--all", "Old.java", "New.java")
+        Files.writeString(root.resolve("New.java"), "class New {}\n")
+
+        val paths = mapOf("Old.java" to 'D', "New.java" to 'A')
+        val error = runCatching { checkout.commit(baseline, paths.keys, "java_rename", paths) {} }.exceptionOrNull()
+
+        assertTrue(error.toString(), error?.message.orEmpty().contains("index changed"))
+        assertEquals(baseline, checkout.head())
+        assertEquals("class DifferentFromNativeResult {}\n", git("show", ":New.java"))
+        assertEquals("class New {}\n", Files.readString(root.resolve("New.java")))
+    }
+
     fun testRejectingConfiguredHookPreservesStagedEditAndHead() {
         hook("pre-commit", "echo 'fixture rejects the commit' >&2\nexit 1")
         Files.writeString(root.resolve("Old.java"), "class Old { int value; }\n")

@@ -48,11 +48,34 @@ internal class RefactoringGitCheckout(val root: Path) {
         Change(entry[0], entry[1], entry.substring(3))
     }
 
-    fun commit(expectedHead: Head, paths: Set<String>, operation: String, verifyDisk: () -> Unit): String {
+    fun commit(
+        expectedHead: Head,
+        paths: Set<String>,
+        operation: String,
+        expectedStaging: Map<String, Char> = emptyMap(),
+        verifyDisk: () -> Unit,
+    ): String {
         requireNormalState()
         check(head() == expectedHead) { "HEAD changed while $operation was running." }
-        val pathspec = paths.joinToString(separator = "\u0000", postfix = "\u0000")
-        git("--literal-pathspecs", "add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul", input = pathspec)
+        val changes = changes()
+        check(changes.mapTo(mutableSetOf()) { it.path } == paths) { "The worktree changed before staging." }
+        // The IntelliJ Git VFS listener can stage a native file move or rename immediately.
+        // Accept it only when the old/new paths and index blobs agree with the recorded native writes.
+        val alreadyStaged = changes.filterNot { it.index == ' ' || it.index == '?' && it.worktree == '?' }
+        check(alreadyStaged.all { it.worktree == ' ' && expectedStaging[it.path] == it.index }) {
+            "The index changed outside the verified native file changes."
+        }
+        val staged = alreadyStaged.mapTo(mutableSetOf()) { it.path }
+        if (staged.isNotEmpty()) verifyBlobs(git("write-tree").line(), staged)
+        verifyDisk()
+        val (removed, present) = (paths - staged).partition { Files.notExists(root.resolve(it)) }
+        if (present.isNotEmpty()) {
+            git("--literal-pathspecs", "add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul", input = present.nulSeparated())
+        }
+        if (removed.isNotEmpty()) {
+            // Removing an already-removed index entry is harmless if the IDE VCS listener arrived first.
+            git("update-index", "--force-remove", "-z", "--stdin", input = removed.nulSeparated())
+        }
 
         // Snapshot the staged tree, verify that exact immutable tree, then update the original ref
         // conditionally. Staging from another process can never be added to the verified commit.
@@ -161,6 +184,7 @@ internal class RefactoringGitCheckout(val root: Path) {
         }
     }
 
+    private fun List<String>.nulSeparated(): String = joinToString(separator = "\u0000", postfix = "\u0000")
     private fun String.entries(): List<String> = split('\u0000').filter { it.isNotEmpty() }
     private fun String.line(): String = removeSuffix("\n").removeSuffix("\r")
 }

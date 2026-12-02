@@ -129,9 +129,10 @@ matching class file when IntelliJ's native processor requires it. Conflicts and 
 cause a refusal.
 
 Write calls serialize per worktree. Staged, unstaged, untracked, and unsaved editor changes must be
-resolved before an operation starts. After the native operation succeeds, the guard verifies the
-physical files and commits the exact changed paths with a `Refactoring-Tool` trailer. The response
-includes `gitCommitSha`, `worktreePath`, and `changedPaths`. A filename change lists both paths.
+resolved before an operation starts. The source must belong to an indexed Java source root.
+After the native operation succeeds, the guard verifies the physical files and commits the exact
+changed paths with a `Refactoring-Tool` trailer. The response includes `gitCommitSha`,
+`worktreePath`, and `changedPaths`. A filename change lists both paths.
 An operation with no changes returns an empty `changedPaths` and creates no commit.
 
 The guard runs configured `pre-commit`, `prepare-commit-msg`, and `commit-msg` hooks before
@@ -139,7 +140,8 @@ recording the commit, honors `commit.gpgSign`, and calls `post-commit` after upd
 Hooks may reject the commit. Changes to staged bytes or paths, or removal of the tool trailer,
 cause the guard to stop. If Git fails after an IDE write or the write's results are ambiguous, the
 response contains `hardStop`, `gitError`, and `worktreePath`. Preserve the files and index for
-inspection. The guard blocks further tool writes to that checkout for the rest of the IDE session.
+inspection and end the run. A later authorized operation goes through the same preflight after
+manual recovery.
 One IDE Undo still reverses the native edits in the worktree. The Git commit remains in history.
 
 ### Plan-first usage

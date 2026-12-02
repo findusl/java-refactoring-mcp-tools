@@ -34,10 +34,9 @@ selection, the tool reports the failure instead of falling back to a text edit.
 
 ## Requirements
 
-- JDK 25 (toolchain) — the plugin compiles with JDK 25 but targets Java 21 bytecode, so it still
-  runs inside IntelliJ IDEA 2026.1.3 (JBR 21).
-- IntelliJ IDEA 2026.1.3 (build 261) — the plugin is built against the platform 2026.1.3 and
-  depends on the bundled `com.intellij.mcpServer` and `com.intellij.java` plugins.
+- JDK 25 to compile the plugin, with Java 21 bytecode output.
+- IntelliJ IDEA 2026.3.0.1 (build 263.7307.353) with the bundled MCP Server and Java plugins.
+- A local Git worktree for write tools, with `git` on the IDE process's `PATH` and a configured commit identity.
 
 ## Architecture
 
@@ -83,10 +82,11 @@ execution.
 | `endLine` | integer | 1-based line containing the exclusive end position. |
 | `endColumn` | integer | 1-based exclusive end column. |
 | `methodName` | string | New lower-camel-case Java method name. |
+| `checkoutPath` | string | Absolute path of the intended Git worktree root. |
 
 Positions are **1-based**, the start is **inclusive**, and the end is **exclusive**: the selected
-text runs from `startLine:startColumn` through (not including) `endLine:endColumn`. Project routing
-is supplied by the MCP host, so the tool does not take a project path argument.
+text runs from `startLine:startColumn` up to `endLine:endColumn`. Pass `projectPath` for MCP routing
+and `checkoutPath` to verify the intended Git worktree.
 
 The tool ignores the user's current editor selection — it resolves the supplied range against the
 latest document and PSI state on every call.
@@ -103,7 +103,10 @@ multi-project setup stays auditable regardless of which MCP client made the call
   "filePath": "src/main/java/example/Calc.java",
   "projectBasePath": "/home/example",
   "methodName": "calculateTotal",
-  "summary": "Extracted method 'calculateTotal'."
+  "summary": "Extracted method 'calculateTotal'.",
+  "worktreePath": "/home/example",
+  "gitCommitSha": "2ee5f9055d2118e95e55dfd5d55101ad89747a74f",
+  "changedPaths": ["src/main/java/example/Calc.java"]
 }
 ```
 
@@ -113,12 +116,31 @@ multi-project setup stays auditable regardless of which MCP client made the call
 
 ### Project routing
 
-Project routing is handled by the MCP host, not by the plugin. The host resolves the target project
-from the client-supplied `projectPath` (injected into every tool's schema as implicit metadata); if
-none is supplied and exactly one project is open, that project is used. With multiple projects open
-and no matching `projectPath`, the host rejects the call rather than silently acting on a random
-project. The plugin's success envelope echoes the resolved project via `projectBasePath` so the
-actual target is always visible to the caller.
+The MCP host uses `projectPath` to select the open IntelliJ project. All Java write tools also
+require `checkoutPath`, an absolute path that must resolve to both the selected project root and
+its Git worktree root. `java_locate_symbol` can inspect a dirty worktree and does not consult Git.
+
+### Native Rename and Git commits
+
+Call `java_locate_symbol` to find the declaration name, then pass its exact `startLine`,
+`startColumn`, `endLine`, and `endColumn` to `java_rename` with `pathInProject`, `newName`,
+`checkoutPath`, and host `projectPath`. Rename updates Java references across files and renames a
+matching class file when IntelliJ's native processor requires it. Conflicts and read-only usages
+cause a refusal.
+
+Write calls serialize per worktree. Staged, unstaged, untracked, and unsaved editor changes must be
+resolved before an operation starts. After the native operation succeeds, the guard verifies the
+physical files and commits the exact changed paths with a `Refactoring-Tool` trailer. The response
+includes `gitCommitSha`, `worktreePath`, and `changedPaths`. A filename change lists both paths.
+An operation with no changes returns an empty `changedPaths` and creates no commit.
+
+The guard runs configured `pre-commit`, `prepare-commit-msg`, and `commit-msg` hooks before
+recording the commit, honors `commit.gpgSign`, and calls `post-commit` after updating the ref.
+Hooks may reject the commit. Changes to staged bytes or paths, or removal of the tool trailer,
+cause the guard to stop. If Git fails after an IDE write or the write's results are ambiguous, the
+response contains `hardStop`, `gitError`, and `worktreePath`. Preserve the files and index for
+inspection. The guard blocks further tool writes to that checkout for the rest of the IDE session.
+One IDE Undo still reverses the native edits in the worktree. The Git commit remains in history.
 
 ### Plan-first usage
 
@@ -128,8 +150,8 @@ Codex drives multi-method decompositions conversationally:
 > calculation, and the total."
 
 The agent reads the complete method, proposes the child methods, their responsibilities, and the
-extraction order, then **waits for explicit user approval** before changing any source. For each
-approved child method it calls `java_extract_method` once, re-reads the modified file afterwards
+extraction order, then obtains the user's authorization or follows an already-authorized plan. For each
+authorized child method it calls `java_extract_method` once, re-reads the modified file afterwards
 (because line and column positions change after every extraction), and after the final extraction
 runs IDE diagnostics and a build.
 
@@ -158,17 +180,14 @@ Failures return `{"ok": false, "code": "...", "message": "..."}` with one of the
 ```
 
 The Gradle wrapper is committed. The toolchain is JDK 25 (set `javaVersion` in
-`gradle.properties`), but the bytecode target stays at Java 21: IntelliJ 2026.1 runs on JBR 21,
-and Kotlin 2.4's `jvmTarget` tops out at JVM 24, so JDK 25 bytecode would neither compile
-(jvmTarget ceiling) nor load in the IDE. The `jvmTarget`/Java `release` are pinned to 21 in
-`build.gradle.kts`.
+`gradle.properties`). `build.gradle.kts` targets Java 21 bytecode.
 
 ## Manual end-to-end acceptance
 
 The acceptance scenario uses the fixture `src/test/testData/mcp/ComplexMethod.java` as a stable
 Java method to analyze. Record pass/fail for each step:
 
-- [ ] Launch a sandbox IDEA 2026.1.3 with the plugin.
+- [ ] Launch a sandbox IDEA 2026.3.0.1 with the plugin.
 - [ ] Confirm `java_extract_method` appears in MCP Server **Exposed Tools**.
 - [ ] Connect Codex to that sandbox MCP Server and confirm `/mcp` discovers the tool.
 - [ ] Ask Codex in natural language to analyze a complex Java method and split it into child methods.

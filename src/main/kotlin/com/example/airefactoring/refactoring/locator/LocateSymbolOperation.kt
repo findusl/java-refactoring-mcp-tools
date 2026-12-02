@@ -2,6 +2,8 @@ package com.example.airefactoring.refactoring.locator
 
 import com.example.airefactoring.mcp.McpRefactoringErrorCode
 import com.example.airefactoring.mcp.McpRefactoringResult
+import com.example.airefactoring.refactoring.ProjectFilePathException
+import com.example.airefactoring.refactoring.projectFilePath
 import com.intellij.openapi.application.smartReadAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -21,7 +23,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.nio.file.Path
 
 @Serializable
 private data class SymbolCandidate(
@@ -71,8 +72,12 @@ class LocateSymbolOperation {
             ).toJson()
         }
         return smartReadAction(project) {
-            val virtualFile = LocalFileSystem.getInstance()
-                .findFileByNioFile(Path.of(project.basePath!!, pathInProject))
+            val path = try {
+                projectFilePath(project.basePath, pathInProject)
+            } catch (e: ProjectFilePathException) {
+                return@smartReadAction McpRefactoringResult.failure(e.code, e.message.orEmpty()).toJson()
+            }
+            val virtualFile = LocalFileSystem.getInstance().findFileByNioFile(path)
                 ?: return@smartReadAction McpRefactoringResult.failure(
                     McpRefactoringErrorCode.FILE_NOT_FOUND,
                     "File not found: $pathInProject",

@@ -21,7 +21,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
 
         assertTrue(
             descriptor.description.contains(
-                "Never implement Extract Method through direct text edits",
+                "The tool never implements Extract Method through direct text edits",
             ),
         )
     }
@@ -39,7 +39,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "endLine",
                 "endColumn",
                 "methodName",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -84,8 +84,24 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
             "java_replace_inheritance_with_delegation" in names,
         )
         assertTrue("java_locate_symbol missing", "java_locate_symbol" in names)
-        assertEquals(23, names.count { it.startsWith("java_") })
+        assertTrue("java_rename missing", "java_rename" in names)
+        assertEquals(24, names.count { it.startsWith("java_") })
         assertEquals(1, McpToolset.EP.extensionList.count { it is JavaRefactorToolset })
+    }
+
+    fun testEveryWriteSchemaRequiresExplicitCheckoutAndLocatorDoesNot() {
+        val descriptors = ReflectionToolsProvider().getTools().map { it.descriptor }
+            .filter { it.name.startsWith("java_") }.associateBy { it.name }
+        val locator = descriptors.getValue("java_locate_symbol")
+        assertFalse("checkoutPath" in locator.inputSchema.propertiesSchema.keys)
+        for (descriptor in descriptors.values - locator) {
+            assertTrue(descriptor.name, "checkoutPath" in descriptor.inputSchema.requiredProperties)
+            assertTrue(descriptor.name, descriptor.description.contains("gitCommitSha"))
+        }
+        assertEquals(
+            setOf("pathInProject", "startLine", "startColumn", "endLine", "endColumn", "newName", "checkoutPath", "projectPath"),
+            descriptors.getValue("java_rename").inputSchema.propertiesSchema.keys,
+        )
     }
 
     fun testMoveClassSchemaAndDescriptionPreserveContract() {
@@ -94,7 +110,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "pathInProject", "classStartLine", "classStartColumn", "classEndLine", "classEndColumn",
-                "targetPackage", "projectPath",
+                "targetPackage", "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -109,7 +125,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(descriptor.description.contains("Move Class"))
         assertTrue(descriptor.description.contains("top-level"))
         assertTrue(descriptor.description.contains("affectedFiles"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
     }
 
     fun testReplaceInheritanceWithDelegationSchemaAndDescriptionPreserveContract() {
@@ -118,7 +134,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "pathInProject", "classStartLine", "classStartColumn", "classEndLine", "classEndColumn",
-                "targetBaseClassFqn", "fieldName", "delegateOtherMembers", "generateGetter", "projectPath",
+                "targetBaseClassFqn", "fieldName", "delegateOtherMembers", "generateGetter", "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -134,7 +150,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(descriptor.description.contains("InheritanceToDelegationProcessor"))
         assertTrue(descriptor.description.contains("nameIdentifier"))
         assertTrue(descriptor.description.contains("affectedFiles"))
-        assertTrue(descriptor.description.contains("Never use direct text"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text"))
     }
 
     fun testExtractDelegateSchemaAndDescriptionPreserveContract() {
@@ -143,7 +159,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "pathInProject", "classStartLine", "classStartColumn", "classEndLine", "classEndColumn",
-                "extractedFields", "extractedMethods", "newClassName", "extractInnerClass", "projectPath",
+                "extractedFields", "extractedMethods", "newClassName", "extractInnerClass", "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -164,7 +180,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(descriptor.description.contains("native Extract Delegate"))
         assertTrue(descriptor.description.contains("top-level class"))
         assertTrue(descriptor.description.contains("affectedFiles"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
     }
 
     fun testReplaceMethodWithMethodObjectSchemaAndDescriptionPreserveContract() {
@@ -173,7 +189,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "pathInProject", "methodStartLine", "methodStartColumn", "methodEndLine", "methodEndColumn",
-                "methodObjectClassName", "methodObjectMethodName", "projectPath",
+                "methodObjectClassName", "methodObjectMethodName", "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -189,14 +205,14 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(descriptor.description.contains("inner-class"))
         assertTrue(descriptor.description.contains("call sites are preserved"))
         assertTrue(descriptor.description.contains("affectedFiles"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
     }
 
     fun testInlineMethodSchemaAndDescriptionPreserveNativeAllUsagesContract() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }
             .single { it.name == "java_inline_method" }
         assertEquals(
-            setOf("pathInProject", "methodStartLine", "methodStartColumn", "methodEndLine", "methodEndColumn", "projectPath"),
+            setOf("pathInProject", "methodStartLine", "methodStartColumn", "methodEndLine", "methodEndColumn", "checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         assertTrue(
@@ -205,7 +221,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
             ),
         )
         assertTrue(descriptor.description.contains("native Inline Method"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
     }
 
     fun testIntroduceConstantSchemaContainsOptionalTargetClassArgument() {
@@ -222,7 +238,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "endColumn",
                 "preferredName",
                 "targetClassQualifiedName",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -247,7 +263,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(description.contains("diagnostics, build, and tests"))
         assertTrue(description.contains("Read the current source before supplying the range"))
         assertTrue(description.contains("positions change after every refactoring"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
         assertFalse(
             "constant description must not route the agent to the field tool",
             description.contains("java_introduce_field"),
@@ -268,7 +284,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "endColumn",
                 "preferredName",
                 "targetClassQualifiedName",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -290,7 +306,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(description.contains("diagnostics, build, and tests"))
         assertTrue(description.contains("Read the current source before supplying the range"))
         assertTrue(description.contains("positions change after every refactoring"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
         assertFalse(
             "field description must not route the agent to the constant tool",
             description.contains("java_introduce_constant"),
@@ -303,7 +319,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
             .single { it.name == "java_inline_variable" }
 
         assertEquals(
-            setOf("pathInProject", "line", "column", "projectPath"),
+            setOf("pathInProject", "line", "column", "checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
     }
@@ -316,8 +332,8 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
 
         assertTrue(description.contains("all supported read references"))
         assertTrue(description.contains("deletes the declaration"))
-        assertTrue(description.contains("waiting for user approval"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("already-authorized plan"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
     }
 
     fun testIntroduceVariableSchemaContainsExactlySixDeclaredArguments() {
@@ -333,7 +349,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "endLine",
                 "endColumn",
                 "preferredVariableName",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -347,8 +363,8 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
 
         assertTrue(description.contains("one exact Java expression"))
         assertTrue(description.contains("semantic preferred variable name"))
-        assertTrue(description.contains("waiting for user approval"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("already-authorized plan"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
     }
 
     fun testChangeSignatureSchemaContainsExactlySevenDeclaredArguments() {
@@ -365,7 +381,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "parameterType",
                 "parameterPosition",
                 "defaultCallSiteExpression",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -379,9 +395,9 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
 
         assertTrue(description.contains("search_symbol"))
         assertTrue(description.contains("all existing call sites"))
-        assertTrue(description.contains("waiting for user approval"))
+        assertTrue(description.contains("already-authorized plan"))
         assertTrue(description.contains("affectedFiles"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
         assertTrue(description.contains("does not support general Change Signature"))
     }
 
@@ -397,7 +413,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "startColumn",
                 "endLine",
                 "endColumn",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -412,7 +428,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(description.contains("Safe Delete"))
         assertTrue(description.contains("native"))
         assertTrue(description.contains("unsafe usages"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
     }
 
     fun testMoveInstanceMethodSchemaContainsExactlyTenDeclaredArguments() {
@@ -432,7 +448,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "targetEndLine",
                 "targetEndColumn",
                 "newVisibility",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -448,7 +464,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(description.contains("Java"))
         assertTrue(description.contains("native"))
         assertTrue(description.contains("target parameter"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
     }
 
     fun testMakeStaticSchemaUsesRuntimeSerializableParallelFieldLists() {
@@ -471,7 +487,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 "fieldEndColumns",
                 "fieldParameterNames",
                 "generateDelegate",
-                "projectPath",
+                "checkoutPath", "projectPath",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -509,15 +525,15 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(description.contains("method"))
         assertTrue(description.contains("inner class"))
         assertTrue(description.contains("explicitly"))
-        assertTrue(description.contains("Never use direct text edits"))
+        assertTrue(description.contains("The tool never uses direct text edits"))
     }
 
     fun testConvertToInstanceMethodSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_convert_to_instance_method" }
         assertTrue(descriptor.description.contains("Convert to Instance Method"))
-        assertTrue(descriptor.description.lowercase().contains("never uses direct text edits") || descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.lowercase().contains("never uses direct text edits") || descriptor.description.contains("The tool never uses direct text edits"))
         assertEquals(
-            setOf("pathInProject","methodStartLine","methodStartColumn","methodEndLine","methodEndColumn","targetKind","targetStartLine","targetStartColumn","targetEndLine","targetEndColumn","newVisibility","confirmInterfaceImplementations","projectPath"),
+            setOf("pathInProject","methodStartLine","methodStartColumn","methodEndLine","methodEndColumn","targetKind","targetStartLine","targetStartColumn","targetEndLine","targetEndColumn","newVisibility","confirmInterfaceImplementations","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
     }
@@ -525,9 +541,9 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
     fun testEncapsulateFieldsSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_encapsulate_fields" }
         assertTrue(descriptor.description.contains("Encapsulate Fields"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
         assertEquals(
-            setOf("pathInProject","fieldStartLines","fieldStartColumns","fieldEndLines","fieldEndColumns","getterNames","setterNames","fieldsVisibility","accessorsVisibility","encapsulateGet","encapsulateSet","useAccessorsWhenAccessible","projectPath"),
+            setOf("pathInProject","fieldStartLines","fieldStartColumns","fieldEndLines","fieldEndColumns","getterNames","setterNames","fieldsVisibility","accessorsVisibility","encapsulateGet","encapsulateSet","useAccessorsWhenAccessible","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         // primitive array check
@@ -543,10 +559,10 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
     fun testExtractInterfaceSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_extract_interface" }
         assertTrue(descriptor.description.contains("Extract Interface"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
         assertTrue(descriptor.description.contains("Java"))
         assertEquals(
-            setOf("pathInProject","sourceClassStartLine","sourceClassStartColumn","sourceClassEndLine","sourceClassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","interfaceName","targetPackage","projectPath"),
+            setOf("pathInProject","sourceClassStartLine","sourceClassStartColumn","sourceClassEndLine","sourceClassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","interfaceName","targetPackage","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         assertFalse("targetPackage must remain optional", "targetPackage" in descriptor.inputSchema.requiredProperties)
@@ -561,10 +577,10 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
     fun testExtractSuperclassSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_extract_superclass" }
         assertTrue(descriptor.description.contains("Extract Superclass"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
         assertTrue(descriptor.description.contains("Java"))
         assertEquals(
-            setOf("pathInProject","sourceClassStartLine","sourceClassStartColumn","sourceClassEndLine","sourceClassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","superclassName","targetPackage","projectPath"),
+            setOf("pathInProject","sourceClassStartLine","sourceClassStartColumn","sourceClassEndLine","sourceClassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","superclassName","targetPackage","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         assertFalse("targetPackage must remain optional", "targetPackage" in descriptor.inputSchema.requiredProperties)
@@ -579,10 +595,10 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
     fun testPullMembersUpSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_pull_members_up" }
         assertTrue(descriptor.description.contains("Pull Members Up"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
         assertTrue(descriptor.description.contains("Java"))
         assertEquals(
-            setOf("pathInProject","sourceSubclassStartLine","sourceSubclassStartColumn","sourceSubclassEndLine","sourceSubclassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","targetSuperclassFqn","projectPath"),
+            setOf("pathInProject","sourceSubclassStartLine","sourceSubclassStartColumn","sourceSubclassEndLine","sourceSubclassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","targetSuperclassFqn","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         val props = descriptor.inputSchema.propertiesSchema
@@ -596,10 +612,10 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
     fun testPushMembersDownSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_push_members_down" }
         assertTrue(descriptor.description.contains("Push Members Down"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
         assertTrue(descriptor.description.contains("Java"))
         assertEquals(
-            setOf("pathInProject","sourceSuperclassStartLine","sourceSuperclassStartColumn","sourceSuperclassEndLine","sourceSuperclassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","targetSubclassFqns","projectPath"),
+            setOf("pathInProject","sourceSuperclassStartLine","sourceSuperclassStartColumn","sourceSuperclassEndLine","sourceSuperclassEndColumn","memberStartLines","memberStartColumns","memberEndLines","memberEndColumns","targetSubclassFqns","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         val props = descriptor.inputSchema.propertiesSchema
@@ -616,12 +632,12 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
     fun testUseInterfaceWherePossibleSchemaAndDescription() {
         val descriptor = ReflectionToolsProvider().getTools().map { it.descriptor }.single { it.name == "java_use_interface_where_possible" }
         assertTrue(descriptor.description.contains("Use Interface Where Possible"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
         assertTrue(descriptor.description.contains("Java"))
         assertTrue(descriptor.description.contains("native"))
         assertTrue(descriptor.description.contains("replaceInstanceOf is fixed off"))
         assertEquals(
-            setOf("pathInProject","sourceClassStartLine","sourceClassStartColumn","sourceClassEndLine","sourceClassEndColumn","targetInterfaceFqn","projectPath"),
+            setOf("pathInProject","sourceClassStartLine","sourceClassStartColumn","sourceClassEndLine","sourceClassEndColumn","targetInterfaceFqn","checkoutPath", "projectPath"),
             descriptor.inputSchema.propertiesSchema.keys,
         )
         val target = descriptor.inputSchema.propertiesSchema.getValue("targetInterfaceFqn").jsonObject

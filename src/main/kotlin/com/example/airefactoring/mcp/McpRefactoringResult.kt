@@ -33,6 +33,11 @@ enum class McpRefactoringErrorCode {
     REFACTORING_FAILED,
     UNSUPPORTED_TARGET,
     INVALID_VISIBILITY,
+    INVALID_NEW_NAME,
+    CHECKOUT_MISMATCH,
+    GIT_WORKTREE_DIRTY,
+    GIT_GUARD_FAILED,
+    GIT_COMMIT_FAILED,
 }
 
 @Serializable
@@ -101,11 +106,56 @@ data class McpRefactoringResult private constructor(
     val summary: String? = null,
     val code: McpRefactoringErrorCode? = null,
     val message: String? = null,
+    val oldName: String? = null,
+    val newName: String? = null,
+    val worktreePath: String? = null,
+    val gitCommitSha: String? = null,
+    val changedPaths: List<String>? = null,
+    val gitError: String? = null,
+    val hardStop: Boolean? = null,
 ) {
     fun toJson(): String = JSON.encodeToString(this)
 
+    internal fun withGitReceipt(root: String, paths: List<String>, sha: String?): McpRefactoringResult =
+        copy(worktreePath = root, changedPaths = paths, gitCommitSha = sha, affectedFiles = affectedFiles ?: paths)
+
     companion object {
         private val JSON = Json { encodeDefaults = false }
+
+        internal fun fromJson(json: String): McpRefactoringResult = JSON.decodeFromString(json)
+
+        internal fun gitFailure(
+            operation: String,
+            code: McpRefactoringErrorCode,
+            root: String,
+            error: String,
+            hardStop: Boolean = false,
+        ) = McpRefactoringResult(
+            ok = false,
+            operation = operation,
+            code = code,
+            message = error,
+            worktreePath = root,
+            gitError = error,
+            hardStop = hardStop,
+        )
+
+        fun renameSuccess(
+            projectBasePath: String,
+            filePath: String,
+            oldName: String,
+            newName: String,
+            nativeUsageCount: Int,
+        ) = McpRefactoringResult(
+            ok = true,
+            operation = "java_rename",
+            filePath = filePath,
+            projectBasePath = projectBasePath,
+            oldName = oldName,
+            newName = newName,
+            nativeUsageCount = nativeUsageCount,
+            summary = "Renamed '$oldName' to '$newName'.",
+        )
 
         fun extractMethodSuccess(
             projectBasePath: String,

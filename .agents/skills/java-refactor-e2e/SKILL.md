@@ -18,7 +18,8 @@ installed tool in IDEA.
    documentation-only changes.
 2. Run `./gradlew runE2eIde`. It resets the fixture at `build/e2e-workspace`, starts the current
    plugin in `build/e2e-sandbox`, opens that project, enables the built-in MCP Server on port 3001,
-   and trusts only this generated project.
+   and trusts only this generated project. The fixture starts from a clean Git baseline.
+   For a headless sandbox, pass `-Pe2eHeadless=true` and choose a free port with `-Pe2eMcpPort`.
 3. Wait for IDEA and the MCP endpoint to become ready; do not use a fixed sleep. Connect to
    `http://127.0.0.1:3001/stream` and retain one MCP session for the whole acceptance run.
 4. Call `tools/list`. Determine the complete current Java-tool name set from
@@ -39,25 +40,27 @@ The fixture template is never edited directly. Re-run `prepareE2eFixture` (or re
 | Extract Method / Introduce Variable / Inline Variable | `RefactoringSamples.calculateTotal` |
 | Introduce Constant / Introduce Field | literals `12` or `"order-"` in `RefactoringSamples` |
 | Change Signature | `RefactoringSamples.formatLabel` or `calculateTax` |
+| Rename | `Invoice` and its use in `Checkout` |
 | Safe Delete | `RefactoringSamples.unusedHelper` |
 | Move Instance Method | `Invoice.applyDiscount(Customer)` and `Checkout.charge` |
 | Future field encapsulation | `RefactoringSamples.mutableCount` |
 
 Read the target and relevant caller files before calculating the current 1-based coordinates. The
-MCP host requires `projectPath = build/e2e-workspace`; use only native Java MCP refactoring tools
-for mutations.
+MCP host takes the absolute `build/e2e-workspace` path as `projectPath`; write tools require the
+same path as `checkoutPath`. Use only native Java MCP refactoring tools for mutations.
 
 ## Verify the real chain
 
 After every successful call:
 
-1. Re-read each returned affected file and confirm the expected native structural result and
-   cross-file caller changes.
+1. Re-read the files in `changedPaths` and confirm the native result and cross-file caller changes.
+   Verify the returned `gitCommitSha` has exactly those paths and the tool's `Refactoring-Tool`
+   trailer. Check that the worktree is clean.
 2. Run IDEA diagnostics, then `./gradlew -p build/e2e-workspace check`.
 3. Inspect `build/e2e-sandbox/log_runE2eIde` for errors from the plugin, MCP Server, native handler, EDT,
    cancellation, or dialogs.
-4. Undo once in IDEA and verify the changed fixture files match their state immediately before the
-   MCP call.
+4. For a graphical sandbox, Undo once in IDEA and verify the changed fixture files match their
+   state immediately before the MCP call. The native Undo leaves the Git commit in history.
 
 For an expected native refusal, require `ok=false`, no source mutation, and no dialog. Do not
 replace a rejected refactoring with text edits, PSI mutation, another IDE action, or a different

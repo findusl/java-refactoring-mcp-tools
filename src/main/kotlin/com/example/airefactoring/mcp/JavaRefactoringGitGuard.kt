@@ -4,9 +4,12 @@ import com.example.airefactoring.refactoring.ProjectFilePathException
 import com.example.airefactoring.refactoring.RefactoringWriteJournal
 import com.example.airefactoring.refactoring.projectFilePath
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.smartReadAction
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.LocalFileSystem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -20,12 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Owns the preflight, native write, and Git receipt for every mutating tool. */
 internal object JavaRefactoringGitGuard {
-    private class CheckoutState {
-        val mutex = Mutex()
-        var hardStop: String? = null
-    }
-
-    private val states = ConcurrentHashMap<Path, CheckoutState>()
+    private val checkoutLocks = ConcurrentHashMap<Path, Mutex>()
 
     suspend fun run(
         project: Project,
@@ -50,9 +48,7 @@ internal object JavaRefactoringGitGuard {
             return@withContext failure(operation, McpRefactoringErrorCode.CHECKOUT_MISMATCH, root.toString(), e.detail())
         }
         val checkout = RefactoringGitCheckout(root)
-        val state = states.computeIfAbsent(root) { CheckoutState() }
-        state.mutex.withLock {
-            state.hardStop?.let { error -> return@withLock stopped(operation, root, error) }
+        checkoutLocks.computeIfAbsent(root) { Mutex() }.withLock {
             val source = try {
                 projectFilePath(project.basePath, pathInProject)
             } catch (e: ProjectFilePathException) {
@@ -63,7 +59,7 @@ internal object JavaRefactoringGitGuard {
                 checkout.openLock().use { channel ->
                     val lock = channel.tryLock()
                         ?: return@withLock failure(operation, McpRefactoringErrorCode.GIT_GUARD_FAILED, root.toString(), "Another IDE instance is refactoring this checkout.")
-                    lock.use { execute(checkout, source, state, project, operation, write) }
+                    lock.use { execute(checkout, source, project, operation, write) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -76,7 +72,6 @@ internal object JavaRefactoringGitGuard {
     private suspend fun execute(
         checkout: RefactoringGitCheckout,
         source: Path,
-        state: CheckoutState,
         project: Project,
         operation: String,
         write: suspend () -> String,
@@ -91,6 +86,16 @@ internal object JavaRefactoringGitGuard {
         }
         val tracked = checkout.trackedPaths()
         check(root.relativize(source).toString() in tracked) { "The source file is outside the tracked Git checkout: $source." }
+
+        val indexedSource = smartReadAction(project) {
+            LocalFileSystem.getInstance().findFileByNioFile(source)?.let { file ->
+                ProjectFileIndex.getInstance(project).isInSourceContent(file)
+            } == true
+        }
+        if (!indexedSource) {
+            val error = "The file is not in an indexed Java source root. Check that the IntelliJ project import is complete: $source."
+            return McpRefactoringResult.failure(McpRefactoringErrorCode.PREPARE_FAILED, error).toJson()
+        }
 
         val parent = Disposer.newDisposable("Git guard for $operation")
         try {
@@ -115,18 +120,18 @@ internal object JavaRefactoringGitGuard {
                 }
             } catch (e: CancellationException) {
                 withContext(NonCancellable) {
-                    checkFailedOperation(checkout, head, journal, state, operation, e.detail())
+                    checkFailedOperation(checkout, head, journal, operation, e.detail())
                 }
                 throw e
             } catch (e: Exception) {
                 val original = McpRefactoringResult.failure(McpRefactoringErrorCode.REFACTORING_FAILED, e.detail())
-                return checkFailedOperation(checkout, head, journal, state, operation, e.detail()) ?: original.toJson()
+                return checkFailedOperation(checkout, head, journal, operation, e.detail()) ?: original.toJson()
             }
             return withContext(NonCancellable) {
                 if (result.ok) {
-                    finish(checkout, head, tracked, journal, state, project, operation, result)
+                    finish(checkout, head, tracked, journal, project, operation, result)
                 } else {
-                    checkFailedOperation(checkout, head, journal, state, operation, result.message.orEmpty()) ?: result.toJson()
+                    checkFailedOperation(checkout, head, journal, operation, result.message.orEmpty()) ?: result.toJson()
                 }
             }
         } finally {
@@ -139,7 +144,6 @@ internal object JavaRefactoringGitGuard {
         head: RefactoringGitCheckout.Head,
         tracked: Set<String>,
         journal: RefactoringWriteJournal,
-        state: CheckoutState,
         project: Project,
         operation: String,
         result: McpRefactoringResult,
@@ -153,18 +157,16 @@ internal object JavaRefactoringGitGuard {
             val changes = checkout.changes()
             val paths = changes.mapTo(sortedSetOf()) { it.path }
             val expected = snapshot.keys
-            check(changes.all { it.index == ' ' || it.index == '?' && it.worktree == '?' }) {
-                "The index changed unexpectedly during the refactoring."
-            }
             check(expected.containsAll(paths)) { "Git found files outside the native writes: ${(paths - expected).sorted()}." }
             val ignored = expected.filter { it !in paths && it !in tracked && snapshot[it] != null }
             check(ignored.isEmpty()) { "Git cannot account for native writes to these paths: $ignored." }
             journal.requireExclusiveWrites()
             check(checkout.head() == head) { "HEAD changed while $operation was running." }
-            val sha = if (paths.isEmpty()) null else checkout.commit(head, paths, operation) { journal.verifyDisk(snapshot) }
+            val staging = journal.expectedStaging(snapshot, tracked)
+            val sha = if (paths.isEmpty()) null else checkout.commit(head, paths, operation, staging) { journal.verifyDisk(snapshot) }
             result.withGitReceipt(root.toString(), paths.toList(), sha).toJson()
         } catch (e: Exception) {
-            recordStop(state, root, operation, e.detail())
+            stopped(operation, root, e.detail())
         }
     }
 
@@ -172,23 +174,17 @@ internal object JavaRefactoringGitGuard {
         checkout: RefactoringGitCheckout,
         head: RefactoringGitCheckout.Head,
         journal: RefactoringWriteJournal,
-        state: CheckoutState,
         operation: String,
         detail: String,
     ): String? = try {
         val unsaved = withContext(Dispatchers.EDT) { journal.unsavedPaths() }
         if (journal.hasObservedWrites() || unsaved.isNotEmpty() || checkout.changes().isNotEmpty() || checkout.head() != head) {
-            recordStop(state, checkout.root, operation, "Native refactoring reported failure after possible changes. $detail")
+            stopped(operation, checkout.root, "Native refactoring reported failure after possible changes. $detail")
         } else {
             null
         }
     } catch (e: Exception) {
-        recordStop(state, checkout.root, operation, "Could not verify the checkout after the native failure. $detail ${e.detail()}")
-    }
-
-    private fun recordStop(state: CheckoutState, root: Path, operation: String, error: String): String {
-        state.hardStop = error
-        return stopped(operation, root, error)
+        stopped(operation, checkout.root, "Could not verify the checkout after the native failure. $detail ${e.detail()}")
     }
 
     private fun stopped(operation: String, root: Path, error: String): String = McpRefactoringResult.gitFailure(

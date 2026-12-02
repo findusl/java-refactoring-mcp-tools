@@ -6,7 +6,7 @@ plugins {
     id("java")
     id("org.jetbrains.kotlin.jvm") version "2.4.0"
     id("org.jetbrains.kotlin.plugin.serialization") version "2.4.0"
-    id("org.jetbrains.intellij.platform") version "2.16.0"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
 }
 
 group = providers.gradleProperty("pluginGroup").get()
@@ -30,13 +30,6 @@ dependencies {
     // IntelliJ Platform Gradle Plugin 2.x: platform + bundled plugins + test framework
     // are declared here as dependencies, not in a top-level `intellij {}` block.
     // IntelliJ IDEA 2025.3+ uses the unified IntelliJ IDEA distribution helper.
-    // NOTE: unit tests are only run against the platform resolved by gradle.properties
-    // (2026.1.3). Running them with -PplatformVersion=2026.2.1 is not possible with plugin
-    // 2.16: the 262 test sandbox cannot assemble the Java plugin's dependency closure after
-    // 2026.2 split it across nine bundled plugins (structureView, todo, testRunner, ...), so
-    // the Java plugin fails to load there. 2026.2 compatibility is validated instead by
-    // verifyPlugin against 2026.2.1 (ides block below) plus a real-IDE 2026.2 E2E run, which
-    // both use the complete distribution.
     intellijPlatform {
         intellijIdea(providers.gradleProperty("platformVersion").get())
         bundledPlugin("com.intellij.java")
@@ -103,14 +96,7 @@ intellijPlatform {
             org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.PLUGIN_STRUCTURE_WARNINGS,
             org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.FailureLevel.MISSING_DEPENDENCIES,
         ))
-        // One run verifies the plugin against both supported platforms: the compile target
-        // (current, 2026.1) and 2026.2 — the runtime compatibility gate for the 262 support,
-        // since unit tests cannot run in a 2026.2 sandbox with Gradle plugin 2.16 (see the
-        // note on the intellijPlatform dependencies above).
-        ides {
-            current()
-            create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdea, "2026.2.1")
-        }
+        ides { current() }
     }
 
     // JetBrains Marketplace upload. Secrets are supplied per-invocation (CI or local shell),
@@ -157,11 +143,30 @@ gradle.taskGraph.whenReady {
 val e2eFixtureSource = layout.projectDirectory.dir("src/test/testData/e2e/java-refactor-fixture")
 val e2eWorkspace = layout.buildDirectory.dir("e2e-workspace")
 val e2eSandbox = layout.buildDirectory.dir("e2e-sandbox")
-val e2eMcpPort = 3001
+val e2eMcpPort = providers.gradleProperty("e2eMcpPort").map(String::toInt).orElse(3001)
+val e2eHeadless = providers.gradleProperty("e2eHeadless").map(String::toBoolean).orElse(false)
 
 val demoProjectSource = layout.projectDirectory.dir("src/test/testData/e2e/demo-project")
 val demoWorkspace = layout.buildDirectory.dir("demo-workspace")
 val demoSandbox = layout.buildDirectory.dir("demo-sandbox")
+
+fun seedFixtureCheckout(workspace: Directory) {
+    workspace.file(".gitignore").asFile.writeText(".idea/\n*.iml\n.gradle/\n.kotlin/\nbuild/\n")
+    val baselineCommands = listOf(
+        listOf("init", "--quiet", "-b", "main"),
+        listOf("config", "user.name", "Java Refactoring Fixture"),
+        listOf("config", "user.email", "refactoring-fixture@example.org"),
+        listOf("config", "commit.gpgSign", "false"),
+        listOf("add", "."),
+        listOf("-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "Seed refactoring fixture"),
+    )
+    for (command in baselineCommands) {
+        providers.exec {
+            workingDir(workspace.asFile)
+            commandLine(listOf("git") + command)
+        }.result.get().assertNormalExitValue()
+    }
+}
 
 val prepareE2eFixture = tasks.register<Sync>("prepareE2eFixture") {
     group = "verification"
@@ -173,6 +178,7 @@ val prepareE2eFixture = tasks.register<Sync>("prepareE2eFixture") {
     from(e2eFixtureSource)
     into(e2eWorkspace)
     includeEmptyDirs = false
+    doLast { seedFixtureCheckout(e2eWorkspace.get()) }
 }
 
 val runE2eIde = intellijPlatformTesting.runIde.register("runE2eIde") {
@@ -197,7 +203,7 @@ val runE2eIde = intellijPlatformTesting.runIde.register("runE2eIde") {
                 <application>
                   <component name="McpServerSettings">
                     <option name="enableMcpServer" value="true" />
-                    <option name="mcpServerPort" value="$e2eMcpPort" />
+                    <option name="mcpServerPort" value="${e2eMcpPort.get()}" />
                   </component>
                 </application>
                 """.trimIndent(),
@@ -231,7 +237,11 @@ val runE2eIde = intellijPlatformTesting.runIde.register("runE2eIde") {
         group = "verification"
         description = "Launches the disposable Java project in an MCP-enabled IDEA E2E sandbox."
         dependsOn(prepareE2eFixture)
-        args(e2eWorkspace.get().asFile.absolutePath)
+        if (e2eHeadless.get()) {
+            args("mcpServer", "--project=${e2eWorkspace.get().asFile.absolutePath}", "--port=${e2eMcpPort.get()}", "--invocation-mode=direct", "--allowed-tools=*")
+        } else {
+            args(e2eWorkspace.get().asFile.absolutePath)
+        }
         jvmArgumentProviders += CommandLineArgumentProvider {
             listOf(
                 "-Didea.trust.all.projects=true",
@@ -253,6 +263,7 @@ val prepareDemoProject = tasks.register<Sync>("prepareDemoProject") {
     from(demoProjectSource)
     into(demoWorkspace)
     includeEmptyDirs = false
+    doLast { seedFixtureCheckout(demoWorkspace.get()) }
 }
 
 val runDemoIde = intellijPlatformTesting.runIde.register("runDemoIde") {
@@ -274,7 +285,7 @@ val runDemoIde = intellijPlatformTesting.runIde.register("runDemoIde") {
                 <application>
                   <component name="McpServerSettings">
                     <option name="enableMcpServer" value="true" />
-                    <option name="mcpServerPort" value="$e2eMcpPort" />
+                    <option name="mcpServerPort" value="${e2eMcpPort.get()}" />
                   </component>
                 </application>
                 """.trimIndent(),

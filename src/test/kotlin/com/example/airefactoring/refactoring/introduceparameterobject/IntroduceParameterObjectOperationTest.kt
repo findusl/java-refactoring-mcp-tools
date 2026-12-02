@@ -148,7 +148,7 @@ class IntroduceParameterObjectOperationTest : BasePlatformTestCase() {
             setOf(
                 "pathInProject","methodStartLine","methodStartColumn","methodEndLine","methodEndColumn",
                 "parameterNames","placement","className","targetPackage","existingClassFqn",
-                "generateAccessors","escalateVisibility","projectPath"
+                "generateAccessors","escalateVisibility","checkoutPath","projectPath"
             ),
             descriptor.inputSchema.propertiesSchema.keys
         )
@@ -160,7 +160,7 @@ class IntroduceParameterObjectOperationTest : BasePlatformTestCase() {
         assertTrue(descriptor.description.contains("existing_class"))
         assertTrue(descriptor.description.contains("native Introduce Parameter Object"))
         assertTrue(descriptor.description.contains("affectedFiles"))
-        assertTrue(descriptor.description.contains("Never use direct text edits"))
+        assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
     }
 
     fun testResultOmitsOnlyAbsentParameterObjectFields() {

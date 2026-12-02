@@ -4,22 +4,15 @@ import com.intellij.openapi.editor.Document
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.newvfs.AsyncableFileSystem
 import com.intellij.psi.PsiDocumentManager
+import java.nio.file.Files
 
 internal fun interface NativeRefactoringDocumentPersister {
     fun persist(project: Project, affectedFiles: Collection<VirtualFile>)
 }
 
-/**
- * Completes a native refactoring write by committing PSI and saving only the files the caller
- * identified as affected. It deliberately never calls saveAllDocuments().
- *
- * Leniency: after a retry, if the on-disk file contents already equal the in-memory [Document]
- * text (modulo CRLF/LF), the file is considered persisted even when [FileDocumentManager.isDocumentUnsaved]
- * still reports dirty. This tolerates VFS refresh/dumb-mode timing where the document remains
- * marked unsaved despite the file having been written, preventing false REFACTORING_FAILED after
- * a correct native mutation. See [fileContentsMatchDocument].
- */
+/** Saves only affected documents and waits for their local VFS writes before returning. */
 internal class NativeRefactoringDocumentPersistence(
     private val commitAllDocuments: (Project) -> Unit = {
         PsiDocumentManager.getInstance(it).commitAllDocuments()
@@ -28,7 +21,7 @@ internal class NativeRefactoringDocumentPersistence(
         FileDocumentManager.getInstance().getDocument(it)
     },
     private val save: (Document) -> Unit = {
-        FileDocumentManager.getInstance().saveDocument(it)
+        FileDocumentManager.getInstance().saveDocumentAsIs(it)
     },
     private val isUnsaved: (Document) -> Boolean = {
         FileDocumentManager.getInstance().isDocumentUnsaved(it)
@@ -36,66 +29,39 @@ internal class NativeRefactoringDocumentPersistence(
 ) : NativeRefactoringDocumentPersister {
 
     override fun persist(project: Project, affectedFiles: Collection<VirtualFile>) {
-        val files = affectedFiles
-            .asSequence()
-            .filter { it.isValid }
+        val journal = RefactoringWriteJournal.active.get()
+        journal?.requireExclusiveWrites()
+        val files = affectedFiles.filter { it.isValid && !it.isDirectory && (journal == null || journal.mayPersist(it)) }
             .distinctBy { it.path }
-            .sortedBy { it.path }
-            .toList()
         try {
             commitAllDocuments(project)
-            val documents = files.mapNotNull { file ->
-                documentFor(file)?.let { file to it }
-            }
-            documents.forEach { (_, document) -> save(document) }
-            var unsavedPaths = documents
-                .filter { (_, document) -> isUnsaved(document) }
-                .map { (file) -> file.path }
-            if (unsavedPaths.isNotEmpty()) {
-                // Inline Method and other processors may leave documents dirty due to
-                // post-refactoring VFS refresh / dumb mode. Retry once after re-commit.
-                commitAllDocuments(project)
-                documents.forEach { (_, document) ->
-                    if (isUnsaved(document)) save(document)
-                }
-                unsavedPaths = documents
-                    .filter { (_, document) -> isUnsaved(document) }
-                    .map { (file) -> file.path }
-                // If still unsaved but files on disk already reflect the document text,
-                // treat as success to avoid false REFACTORING_FAILED after a correct mutation.
-                if (unsavedPaths.isNotEmpty()) {
-                    val stillDirty = documents.filter { (file, document) ->
-                        isUnsaved(document) && !fileContentsMatchDocument(file, document)
-                    }.map { (file) -> file.path }
-                    if (stillDirty.isNotEmpty()) {
-                        throw NativeRefactoringPersistenceException(
-                            "Could not confirm saving native refactoring document(s): " +
-                                stillDirty.joinToString(),
-                        )
-                    }
+            for (file in files) {
+                val document = documentFor(file)
+                if (document != null) save(document)
+                (file.fileSystem as? AsyncableFileSystem)?.fsync(file)
+                if (document != null && isUnsaved(document) && !documentMatchesDisk(file, document)) {
+                    throw NativeRefactoringPersistenceException("Could not confirm saving native refactoring document: ${file.path}")
                 }
             }
         } catch (exception: NativeRefactoringPersistenceException) {
             throw exception
         } catch (exception: Exception) {
             throw NativeRefactoringPersistenceException(
-                "Could not confirm saving native refactoring document(s): " +
-                    files.joinToString { it.path },
+                "Could not confirm saving native refactoring document(s): ${files.joinToString { it.path }}",
                 exception,
             )
         }
     }
+}
 
-    private fun fileContentsMatchDocument(file: VirtualFile, document: Document): Boolean {
-        return try {
-            val bytes = file.contentsToByteArray()
-            val fileText = String(bytes, Charsets.UTF_8)
-            // Normalize line endings for comparison
-            fileText.replace("\r\n", "\n") == document.text.replace("\r\n", "\n")
-        } catch (_: Exception) {
-            false
-        }
-    }
+/** Reads the physical file because IntelliJ's VFS can read from a pending-write buffer. */
+internal fun documentMatchesDisk(file: VirtualFile, document: Document): Boolean {
+    if (!file.isInLocalFileSystem) return false
+    val bytes = Files.readAllBytes(file.toNioPath())
+    val bom = file.bom
+    val start = if (bom != null && bytes.size >= bom.size && bom.indices.all { bytes[it] == bom[it] }) bom.size else 0
+    val savedText = String(bytes, start, bytes.size - start, file.charset).replace("\r\n", "\n").replace('\r', '\n')
+    return savedText == document.text
 }
 
 internal class NativeRefactoringPersistenceException(

@@ -8,7 +8,6 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
-import java.nio.file.Path
 
 class JavaSourceTarget(
     val file: PsiJavaFile,
@@ -116,27 +115,12 @@ class JavaSourceTargetResolver {
         project: Project,
         pathInProject: String,
     ): JavaFileResolution {
-        val base = project.basePath?.let(Path::of)?.toAbsolutePath()?.normalize()
-            ?: return fileFailure(
-                McpRefactoringErrorCode.FILE_NOT_FOUND,
-                "The project has no base path.",
-            )
-        val relative = Path.of(pathInProject)
-        if (relative.isAbsolute) {
-            return fileFailure(
-                McpRefactoringErrorCode.OUTSIDE_PROJECT,
-                "The path must be project-relative.",
-            )
+        val candidate = try {
+            projectFilePath(project.basePath, pathInProject)
+        } catch (e: ProjectFilePathException) {
+            return fileFailure(e.code, e.message.orEmpty())
         }
-        val candidate = base.resolve(relative).normalize()
-        if (!candidate.startsWith(base)) {
-            return fileFailure(
-                McpRefactoringErrorCode.OUTSIDE_PROJECT,
-                "The path resolves outside the project.",
-            )
-        }
-
-        val virtualFile = LocalFileSystem.getInstance().findFileByPath(candidate.toString())
+        val virtualFile = LocalFileSystem.getInstance().findFileByNioFile(candidate)
             ?: return fileFailure(
                 McpRefactoringErrorCode.FILE_NOT_FOUND,
                 "The file does not exist: $pathInProject",

@@ -11,7 +11,7 @@ When a user asks to extract Java code into a method or split a complex Java meth
 
 1. Read and analyze the complete target method and only the additional context needed.
 2. Present the proposed child methods, responsibilities, and extraction order.
-3. Wait for explicit user approval before changing source code.
+3. Obtain explicit user approval or follow an already-authorized plan covering the edits before changing source code.
 4. Use `java_extract_method` once per approved child method.
 5. Never use patches, text replacement, generated whole-file rewrites, or direct PSI mutation as a
    substitute for Extract Method.
@@ -21,10 +21,8 @@ When a user asks to extract Java code into a method or split a complex Java meth
 
 ## Development
 
-- Target: IntelliJ IDEA 2026.1 (build 261) and 2026.2 (build 262); the compile SDK stays 2026.1.3
-  and 262 compatibility is verified with `-PplatformVersion=2026.2.1 test` plus a
-  `-PplatformVersion=2026.2.1 runE2eIde` acceptance run before release.
-- JDK: 21.
+- This fork targets IntelliJ IDEA 2026.3.0.1 (build 263.7307.353) for the native headless Rename API.
+- Use JDK 21 to launch Gradle. The build uses a JDK 25 toolchain and emits Java 21 bytecode.
 - Tests: `./gradlew test`.
 - Distribution: `./gradlew buildPlugin`.
 - Preserve one-command Undo for every write tool.

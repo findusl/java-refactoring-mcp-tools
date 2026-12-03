@@ -3,6 +3,7 @@ package com.example.airefactoring.mcp
 import com.example.airefactoring.refactoring.ProjectFilePathException
 import com.example.airefactoring.refactoring.RefactoringWriteJournal
 import com.example.airefactoring.refactoring.projectFilePath
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.smartReadAction
 import com.intellij.openapi.project.Project
@@ -14,12 +15,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.path.invariantSeparatorsPathString
 
 /** Owns the preflight, native write, and Git receipt for every mutating tool. */
 internal object JavaRefactoringGitGuard {
@@ -85,7 +89,7 @@ internal object JavaRefactoringGitGuard {
             return failure(operation, McpRefactoringErrorCode.GIT_WORKTREE_DIRTY, root.toString(), "Git worktree is dirty: $paths.")
         }
         val tracked = checkout.trackedPaths()
-        check(root.relativize(source).toString() in tracked) { "The source file is outside the tracked Git checkout: $source." }
+        check(root.relativize(source).invariantSeparatorsPathString in tracked) { "The source file is outside the tracked Git checkout: $source." }
 
         val indexedSource = smartReadAction(project) {
             LocalFileSystem.getInstance().findFileByNioFile(source)?.let { file ->
@@ -127,13 +131,12 @@ internal object JavaRefactoringGitGuard {
                 val original = McpRefactoringResult.failure(McpRefactoringErrorCode.REFACTORING_FAILED, e.detail())
                 return checkFailedOperation(checkout, head, journal, operation, e.detail()) ?: original.toJson()
             }
-            return withContext(NonCancellable) {
-                if (result.ok) {
-                    finish(checkout, head, tracked, journal, project, operation, result)
-                } else {
-                    checkFailedOperation(checkout, head, journal, operation, result.message.orEmpty()) ?: result.toJson()
-                }
+            if (!result.ok) return withContext(NonCancellable) {
+                checkFailedOperation(checkout, head, journal, operation, result.message.orEmpty()) ?: result.toJson()
             }
+            val receipt = withContext(NonCancellable) { finish(checkout, head, tracked, journal, project, operation, result) }
+            if (!receipt.ok || receipt.gitCommitSha == null) return receipt.toJson()
+            return formatAfterCommit(checkout, head.copy(sha = receipt.gitCommitSha), tracked, journal, project, receipt).toJson()
         } finally {
             Disposer.dispose(parent)
         }
@@ -147,7 +150,7 @@ internal object JavaRefactoringGitGuard {
         project: Project,
         operation: String,
         result: McpRefactoringResult,
-    ): String {
+    ): McpRefactoringResult {
         val root = checkout.root
         return try {
             withContext(Dispatchers.EDT + RefactoringWriteJournal.active.asContextElement(journal)) {
@@ -163,10 +166,80 @@ internal object JavaRefactoringGitGuard {
             journal.requireExclusiveWrites()
             check(checkout.head() == head) { "HEAD changed while $operation was running." }
             val staging = journal.expectedStaging(snapshot, tracked)
-            val sha = if (paths.isEmpty()) null else checkout.commit(head, paths, operation, staging) { journal.verifyDisk(snapshot) }
-            result.withGitReceipt(root.toString(), paths.toList(), sha).toJson()
+            val sha = try {
+                if (paths.isEmpty()) null else checkout.commit(head, paths, operation, staging) { journal.verifyDisk(snapshot) }
+            } catch (e: RefactoringGitCheckout.PostCommitFailure) {
+                return McpRefactoringResult.gitFailure(operation, McpRefactoringErrorCode.GIT_COMMIT_FAILED, root.toString(), e.detail(), hardStop = true)
+                    .withGitReceipt(root.toString(), paths.toList(), e.sha)
+            }
+            result.withGitReceipt(root.toString(), paths.toList(), sha)
         } catch (e: Exception) {
-            stopped(operation, root, e.detail())
+            McpRefactoringResult.gitFailure(operation, McpRefactoringErrorCode.GIT_COMMIT_FAILED, root.toString(), e.detail(), hardStop = true)
+        }
+    }
+
+    private suspend fun formatAfterCommit(
+        checkout: RefactoringGitCheckout,
+        nativeHead: RefactoringGitCheckout.Head,
+        tracked: Set<String>,
+        journal: RefactoringWriteJournal,
+        project: Project,
+        receipt: McpRefactoringResult,
+    ): McpRefactoringResult {
+        if (GradleRefactoringFormatter.wrapperName !in tracked) return receipt
+        val task = GradleRefactoringFormatter.TASK
+        try {
+            check(TrustedProjects.isProjectTrusted(project)) { "IntelliJ project trust is required to run the Gradle wrapper." }
+            val context = currentCoroutineContext()
+            context.ensureActive()
+            val before = journal.snapshot()
+            checkout.requireCleanHead(nativeHead)
+            journal.verifyDisk(before)
+            val outcome = GradleRefactoringFormatter.run(checkout.root)
+            context.ensureActive()
+
+            val allowed = receipt.changedPaths.orEmpty().toSet()
+            val after = journal.snapshot()
+            val modified = after.keys.filter { after[it] != before[it] }
+            val surviving = modified.filter { it in allowed && before[it] != null && after[it] != null }
+            withContext(Dispatchers.EDT + RefactoringWriteJournal.active.asContextElement(journal)) {
+                journal.refreshFormattedDocuments(project, surviving)
+            }
+            if (outcome is GradleRefactoringFormatter.Outcome.Failure) throw IllegalStateException(outcome.detail)
+            journal.verifyDisk(after)
+            checkout.trackedPaths() // Reject hidden or unmerged index entries before trusting status.
+            if (outcome == GradleRefactoringFormatter.Outcome.MissingTask) {
+                checkout.requireCleanHead(nativeHead)
+                journal.verifyDisk(before)
+                return receipt
+            }
+            val changes = checkout.changes()
+            val unexpected = changes.filterNot { it.path in allowed && it.index == ' ' && it.worktree == 'M' }
+            check(unexpected.isEmpty()) { "Gradle $task left unexpected changes: ${unexpected.joinToString { "${it.index}${it.worktree} ${it.path}" }}." }
+            checkout.requireContentEditsOnly(nativeHead)
+            val paths = changes.mapTo(sortedSetOf()) { it.path }
+            check(surviving.size == modified.size && surviving.containsAll(paths)) {
+                "Gradle $task changed files outside the native refactoring's surviving files."
+            }
+            if (paths.isEmpty()) {
+                checkout.requireCleanHead(nativeHead)
+                return receipt.withFormatting(task, emptyList(), null)
+            }
+            context.ensureActive()
+            val sha = try {
+                checkout.commit(nativeHead, paths, "gradle_format") {
+                    context.ensureActive()
+                    journal.verifyDisk(after)
+                    checkout.requireContentEditsOnly(nativeHead)
+                }
+            } catch (e: RefactoringGitCheckout.PostCommitFailure) {
+                return receipt.withFormatting(task, paths.toList(), e.sha).formatFailed(task, e.detail())
+            }
+            return receipt.withFormatting(task, paths.toList(), sha)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return receipt.formatFailed(task, "Native commit ${nativeHead.sha} was recorded. ${e.detail()}")
         }
     }
 

@@ -144,6 +144,28 @@ inspection and end the run. A later authorized operation goes through the same p
 manual recovery.
 One IDE Undo still reverses the native edits in the worktree. The Git commit remains in history.
 
+### Gradle formatting
+
+After a changed native operation commits, the guard runs `./gradlew format` once from the checkout
+root when the project has a tracked wrapper. The task receives no file arguments. Gradle inherits the IDE
+process's environment, including `JAVA_HOME` and `PATH`. The build controls which files to
+format. A checkout without a tracked wrapper keeps its native commit. The same applies when Gradle
+reports that `format` is missing and the checkout remains clean at that commit.
+
+Start from a formatted baseline. The guard accepts content changes to surviving files
+from the native commit and stops on other paths, staged changes, or structural changes.
+
+`gitCommitSha` and `changedPaths` always describe the native commit. A successful formatter
+returns `formatTask` and `formattedPaths`. If it changes files, `formatCommitSha` identifies a
+second commit directly on top of the native commit, with the trailer
+`Refactoring-Tool: gradle_format`. An empty `formattedPaths` leaves the native commit at HEAD.
+A native refusal or no-op skips formatting.
+
+Git hooks apply to both commits. A pre-commit hook that requires fully formatted sources can
+reject the native commit before Gradle runs. If formatting fails after the native commit, the
+tool returns `FORMAT_FAILED`, `hardStop`, and the native receipt. Inspect the reported checkout
+and preserve any partial formatter output or staging for recovery.
+
 ### Plan-first usage
 
 Codex drives multi-method decompositions conversationally:
@@ -172,6 +194,7 @@ Failures return `{"ok": false, "code": "...", "message": "..."}` with one of the
 | `NO_EXTRACTABLE_ELEMENTS` | The range does not resolve to an expression or statement block. |
 | `PREPARE_FAILED` | The native processor refused the selection. |
 | `REFACTORING_FAILED` | An unexpected failure occurred during execution. |
+| `FORMAT_FAILED` | The native commit succeeded and the Gradle formatting step failed. |
 
 ## Development
 

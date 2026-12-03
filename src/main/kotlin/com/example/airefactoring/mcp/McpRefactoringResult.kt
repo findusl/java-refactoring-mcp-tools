@@ -38,6 +38,7 @@ enum class McpRefactoringErrorCode {
     GIT_WORKTREE_DIRTY,
     GIT_GUARD_FAILED,
     GIT_COMMIT_FAILED,
+    FORMAT_FAILED,
 }
 
 @Serializable
@@ -111,6 +112,9 @@ data class McpRefactoringResult private constructor(
     val worktreePath: String? = null,
     val gitCommitSha: String? = null,
     val changedPaths: List<String>? = null,
+    val formatTask: String? = null,
+    val formatCommitSha: String? = null,
+    val formattedPaths: List<String>? = null,
     val gitError: String? = null,
     val hardStop: Boolean? = null,
 ) {
@@ -118,6 +122,14 @@ data class McpRefactoringResult private constructor(
 
     internal fun withGitReceipt(root: String, paths: List<String>, sha: String?): McpRefactoringResult =
         copy(worktreePath = root, changedPaths = paths, gitCommitSha = sha, affectedFiles = affectedFiles ?: paths)
+
+    internal fun withFormatting(task: String, paths: List<String>, sha: String?) =
+        copy(formatTask = task, formattedPaths = paths, formatCommitSha = sha)
+
+    internal fun formatFailed(task: String?, detail: String) = copy(
+        ok = false, code = McpRefactoringErrorCode.FORMAT_FAILED, message = detail,
+        formatTask = task, gitError = detail, hardStop = true,
+    )
 
     companion object {
         private val JSON = Json { encodeDefaults = false }

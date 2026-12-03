@@ -6,9 +6,10 @@
     <description><![CDATA[
         Adds native Java refactoring operations to the IDE's built-in MCP Server, so AI coding
         agents can plan and execute real IDE refactorings through MCP instead of editing source
-        text directly. Write tools require a clean Git worktree. Each successful operation drives
-        IntelliJ headlessly, reports its changed paths, and commits them once. In the editor, one
-        Undo reverses the native refactoring as a working-tree change.
+        text directly. Write tools require a clean Git worktree. A changed native refactoring
+        creates a commit and reports its paths. For Gradle projects, the tracked root wrapper
+        runs the format task and its changes get a separate commit. One editor Undo reverses
+        the refactoring in the worktree.
 
         Exposes Java tools: rename, extract method, introduce variable / constant / field,
         change signature (add parameter), inline variable / method, safe delete, move class, move

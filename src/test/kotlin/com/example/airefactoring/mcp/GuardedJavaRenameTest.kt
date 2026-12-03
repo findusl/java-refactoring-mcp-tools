@@ -54,7 +54,7 @@ class GuardedJavaRenameTest : LightJavaCodeInsightFixtureTestCase() {
 
     override fun tearDown() {
         try {
-            listOf(".git", ".gitignore", "GuardWidget.java", "GuardCaller.java", "RenamedWidget.java", "FinalWidget.java", "scratch.txt")
+            listOf(".git", ".gitignore", "GuardWidget.java", "GuardCaller.java", "RenamedWidget.java", "FinalWidget.java", "scratch.txt", "gradlew")
                 .forEach { root.resolve(it).toFile().deleteRecursively() }
         } finally {
             super.tearDown()
@@ -146,6 +146,176 @@ class GuardedJavaRenameTest : LightJavaCodeInsightFixtureTestCase() {
         val recovered = rename("FinalWidget", oldName = "RenamedWidget")
         assertTrue(recovered.toJson(), recovered.ok)
         assertEquals(recovered.gitCommitSha, git("rev-parse", "HEAD").trim())
+    }
+
+    fun testFormatterSeesNativeCommitAndCommitsOnlyFormattedBytes() {
+        installWrapper("""
+            git rev-parse HEAD >> .git/format-head
+            git status --porcelain > .git/format-status
+            printf '%s\n' "${'$'}PWD" "$#" "$1" >> .git/format-args
+            sed 's/ {}$/{ }/' RenamedWidget.java > .git/formatted
+            cat .git/formatted > RenamedWidget.java
+            printf '\n' >> GuardCaller.java
+        """.trimIndent())
+        val caller = LocalFileSystem.getInstance().findFileByNioFile(root.resolve("GuardCaller.java"))!!
+        val callerDocument = FileDocumentManager.getInstance().getDocument(caller)!!
+        val originalCaller = callerDocument.text
+
+        assertTrue(rename("GuardWidget").ok)
+        assertFalse(rename("class").ok)
+        assertFalse(Files.exists(root.resolve(".git/format-head")))
+        val result = rename("RenamedWidget")
+
+        assertTrue(result.toJson(), result.ok)
+        assertEquals("format", result.formatTask)
+        assertEquals(listOf("GuardCaller.java", "RenamedWidget.java"), result.formattedPaths)
+        assertEquals(listOf("GuardCaller.java", "GuardWidget.java", "RenamedWidget.java"), result.changedPaths)
+        assertEquals(result.formatCommitSha, git("rev-parse", "HEAD").trim())
+        assertEquals(result.gitCommitSha, git("rev-parse", "HEAD^").trim())
+        assertEquals(baseline, git("rev-parse", "HEAD^^").trim())
+        assertEquals(listOf(result.gitCommitSha), Files.readAllLines(root.resolve(".git/format-head")))
+        assertEquals(listOf(root.toString(), "1", "format"), Files.readAllLines(root.resolve(".git/format-args")))
+        assertEquals("", Files.readString(root.resolve(".git/format-status")))
+        assertEquals("Refactoring-Tool: java_rename", git("log", "-1", "--format=%(trailers:only)", "HEAD^").trim())
+        assertEquals("Refactoring-Tool: gradle_format", git("log", "-1", "--format=%(trailers:only)").trim())
+        assertEquals("public class RenamedWidget {}\n", git("show", "HEAD^:RenamedWidget.java"))
+        assertEquals("public class RenamedWidget{ }\n", git("show", "HEAD:RenamedWidget.java"))
+        assertEquals(git("show", "HEAD:GuardCaller.java"), callerDocument.text)
+        assertEquals("", git("status", "--porcelain"))
+
+        val undoManager = UndoManager.getInstance(project)
+        val previousDialog = TestDialogManager.setTestDialog(TestDialog.OK)
+        try {
+            undoManager.undo(null)
+        } finally {
+            TestDialogManager.setTestDialog(previousDialog)
+        }
+        val restored = LocalFileSystem.getInstance().findFileByNioFile(root.resolve("GuardWidget.java"))!!
+        NativeRefactoringDocumentPersistence().persist(project, listOf(restored, caller))
+        assertEquals("public class GuardWidget {}\n", Files.readString(root.resolve("GuardWidget.java")))
+        assertEquals(originalCaller, callerDocument.text)
+    }
+
+    fun testNoFormattingChangesLeaveNativeHead() {
+        installWrapper("echo \"$1\" >> .git/tasks")
+        val result = rename("RenamedWidget")
+        assertTrue(result.toJson(), result.ok)
+        assertEquals(listOf("format"), Files.readAllLines(root.resolve(".git/tasks")))
+        assertEquals(emptyList<String>(), result.formattedPaths)
+        assertNull(result.formatCommitSha)
+        assertEquals(result.gitCommitSha, git("rev-parse", "HEAD").trim())
+    }
+
+    fun testFormatterFailurePreservesNativeCommitAndPartialOutput() {
+        installWrapper("echo '// partial' >> RenamedWidget.java\necho 'fixture error' >&2\nexit 17")
+        val result = rename("RenamedWidget")
+        assertFormatterStopped(result)
+        assertTrue(result.toJson(), result.gitError.orEmpty().contains("fixture error"))
+        assertTrue(Files.readString(root.resolve("RenamedWidget.java")).endsWith("// partial\n"))
+        val renamed = LocalFileSystem.getInstance().findFileByNioFile(root.resolve("RenamedWidget.java"))!!
+        assertTrue(FileDocumentManager.getInstance().getDocument(renamed)!!.text.endsWith("// partial\n"))
+    }
+
+    fun testUnexpectedFormatterChangesAreKeptOutOfHistory() {
+        installWrapper("echo '# unrelated' >> .gitignore\necho '// formatted' >> RenamedWidget.java")
+        val result = rename("RenamedWidget")
+        assertFormatterStopped(result)
+        assertTrue(result.toJson(), result.gitError.orEmpty().contains(".gitignore"))
+        assertEquals(listOf(".gitignore", "RenamedWidget.java"), git("diff", "--name-only").trim().lines())
+    }
+
+    fun testFormatterCannotStageItsOwnOutput() {
+        installWrapper("echo '// staged' >> RenamedWidget.java\ngit add RenamedWidget.java")
+        val result = rename("RenamedWidget")
+        assertFormatterStopped(result)
+        assertEquals("RenamedWidget.java", git("diff", "--staged", "--name-only").trim())
+    }
+
+    fun testFormatCommitHookRejectionPreservesNativeReceiptAndStaging() {
+        installWrapper("echo '// formatted' >> RenamedWidget.java")
+        val hook = root.resolve(".git/hooks/commit-msg")
+        Files.writeString(hook, "#!/bin/sh\nif grep -q '^Refactoring-Tool: gradle_format$' \"$1\"; then echo 'format hook rejected' >&2; exit 1; fi\n")
+        check(hook.toFile().setExecutable(true))
+        val result = rename("RenamedWidget")
+        assertFormatterStopped(result)
+        assertTrue(result.toJson(), result.gitError.orEmpty().contains("format hook rejected"))
+        assertEquals("RenamedWidget.java", git("diff", "--staged", "--name-only").trim())
+    }
+
+    fun testPostCommitHookChangesReportBothRecordedShas() {
+        installWrapper("echo '// formatted' >> RenamedWidget.java")
+        val hook = root.resolve(".git/hooks/post-commit")
+        Files.writeString(hook, "#!/bin/sh\nif git log -1 --format=%B | grep -q '^Refactoring-Tool: gradle_format$'; then touch scratch.txt; fi\n")
+        check(hook.toFile().setExecutable(true))
+        val result = rename("RenamedWidget")
+        assertEquals(result.toJson(), McpRefactoringErrorCode.FORMAT_FAILED, result.code)
+        assertEquals(true, result.hardStop)
+        assertEquals(result.formatCommitSha, git("rev-parse", "HEAD").trim())
+        assertEquals(result.gitCommitSha, git("rev-parse", "HEAD^").trim())
+        assertEquals("?? scratch.txt", git("status", "--porcelain").trim())
+    }
+
+    fun testMissingGradle8FormatTaskLeavesNativeOnly() {
+        installWrapper(gradleFailure("Task 'format' not found in root project 'example' and its subprojects. Some candidates are: 'farmat'."))
+        assertNativeOnly(rename("RenamedWidget"))
+    }
+
+    fun testMissingGradle9FormatTaskLeavesNativeOnly() {
+        installWrapper(gradleFailure("Selection failed\n  Task 'format' not found in root project 'example'."))
+        assertNativeOnly(rename("RenamedWidget"))
+    }
+
+    fun testMissingFormatTaskWithBuildSideEffectsHardStops() {
+        installWrapper("echo '# during configuration' >> .gitignore\n" + gradleFailure("Task 'format' not found in root project 'example'."))
+        val result = rename("RenamedWidget")
+        assertFormatterStopped(result)
+        assertTrue(git("diff", "--name-only").contains(".gitignore"))
+    }
+
+    fun testFormatTaskFailureWithMissingTaskInNestedDiagnosticHardStops() {
+        installWrapper(gradleFailure("Execution failed for task ':format'.\n> Task 'format' not found in root project 'nested'."))
+        val result = rename("RenamedWidget")
+        assertFormatterStopped(result)
+        assertTrue(result.toJson(), result.gitError.orEmpty().contains("Execution failed for task ':format'"))
+    }
+
+    fun testIgnoredWrapperIsNeverExecuted() {
+        val wrapper = root.resolve("gradlew")
+        Files.writeString(wrapper, "#!/bin/sh\ntouch .git/unexpected\n")
+        check(wrapper.toFile().setExecutable(true))
+        Files.writeString(root.resolve(".git/info/exclude"), "gradlew\n")
+        assertNativeOnly(rename("RenamedWidget"))
+        assertFalse(Files.exists(root.resolve(".git/unexpected")))
+    }
+
+    private fun gradleFailure(cause: String) =
+        "cat <<'EOF' >&2\nFAILURE: Build failed with an exception.\n\n* What went wrong:\n$cause\n\n* Try:\n> Run gradlew tasks.\nEOF\nexit 1"
+
+    private fun assertNativeOnly(result: McpRefactoringResult) {
+        assertTrue(result.toJson(), result.ok)
+        assertNull(result.formatTask)
+        assertNull(result.formattedPaths)
+        assertNull(result.formatCommitSha)
+        assertEquals(result.gitCommitSha, git("rev-parse", "HEAD").trim())
+        assertEquals(baseline, git("rev-parse", "HEAD^").trim())
+        assertEquals("", git("status", "--porcelain"))
+    }
+
+    private fun assertFormatterStopped(result: McpRefactoringResult) {
+        assertEquals(result.toJson(), McpRefactoringErrorCode.FORMAT_FAILED, result.code)
+        assertEquals(true, result.hardStop)
+        assertNull(result.formatCommitSha)
+        assertEquals(result.gitCommitSha, git("rev-parse", "HEAD").trim())
+        assertEquals(baseline, git("rev-parse", "HEAD^").trim())
+    }
+
+    private fun installWrapper(script: String) {
+        val wrapper = root.resolve("gradlew")
+        Files.writeString(wrapper, "#!/bin/sh\nset -eu\n$script\n")
+        check(wrapper.toFile().setExecutable(true))
+        git("add", "gradlew")
+        git("commit", "--quiet", "-m", "Configure fixture formatter")
+        baseline = git("rev-parse", "HEAD").trim()
     }
 
     private fun rename(newName: String, checkoutPath: Path = root, oldName: String = "GuardWidget"): McpRefactoringResult = runExecutorOffEdt {

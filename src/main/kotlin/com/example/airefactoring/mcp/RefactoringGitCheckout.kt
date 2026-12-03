@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit
 internal class RefactoringGitCheckout(val root: Path) {
     data class Head(val sha: String, val ref: String)
     data class Change(val index: Char, val worktree: Char, val path: String)
+    class PostCommitFailure(val sha: String, cause: Exception) :
+        IOException("Git commit $sha was created. ${cause.message}", cause)
 
     fun gitDirectory(): Path = Path.of(git("rev-parse", "--absolute-git-dir").line()).toRealPath()
 
@@ -39,6 +41,17 @@ internal class RefactoringGitCheckout(val root: Path) {
     fun trackedPaths(): Set<String> = git("ls-files", "--cached", "-v", "-z").entries().mapTo(mutableSetOf()) { entry ->
         check(entry.startsWith("H ")) { "The index contains a hidden or unmerged path: ${entry.drop(2)}." }
         entry.drop(2)
+    }
+
+    fun requireCleanHead(expected: Head) {
+        requireNormalState()
+        check(head() == expected && changes().isEmpty()) { "Git changed after the native commit ${expected.sha}." }
+    }
+
+    fun requireContentEditsOnly(head: Head) {
+        // --summary reports mode changes, file creations and deletions, but no ordinary text changes.
+        val structural = git("diff", "--summary", "--no-renames", head.sha, "--")
+        check(structural.isBlank()) { "Formatting changed file structure or permissions: ${structural.trim()}." }
     }
 
     fun changes(): List<Change> = git(
@@ -116,14 +129,18 @@ internal class RefactoringGitCheckout(val root: Path) {
         verifyDisk()
         check(head() == expectedHead) { "HEAD changed before recording $operation." }
         git("update-ref", "--no-deref", "-m", summary, expectedHead.ref, sha, expectedHead.sha)
-        // Git does not let the notification hook veto a commit after it has updated the ref.
         try {
-            git("hook", "run", "--ignore-missing", "post-commit")
-        } catch (_: IOException) {
-            // The final status check still catches any changes the notification hook left behind.
-        }
-        check(head() == expectedHead.copy(sha = sha) && changes().isEmpty()) {
-            "Git commit $sha was created, but the checkout or index changed concurrently."
+            // A notification hook cannot veto the recorded commit. Verify the state it left behind.
+            try {
+                git("hook", "run", "--ignore-missing", "post-commit")
+            } catch (_: IOException) {
+                // The checkout and index are verified below even when the hook exits nonzero.
+            }
+            check(head() == expectedHead.copy(sha = sha) && changes().isEmpty()) {
+                "The checkout or index changed after recording the commit."
+            }
+        } catch (e: Exception) {
+            throw PostCommitFailure(sha, e)
         }
         return sha
     }

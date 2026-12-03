@@ -1,6 +1,8 @@
 package com.example.airefactoring.refactoring
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.command.CommandProcessor
+import com.intellij.openapi.command.undo.UndoUtil
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
@@ -16,11 +18,13 @@ import com.intellij.openapi.vfs.newvfs.events.VFileDeleteEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
+import com.intellij.psi.PsiDocumentManager
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.path.invariantSeparatorsPathString
 
 /** Records IDE writes originating in this MCP call, including both sides of VFS renames and moves. */
 internal class RefactoringWriteJournal(private val root: Path) {
@@ -90,11 +94,30 @@ internal class RefactoringWriteJournal(private val root: Path) {
         check(unsavedPaths().isEmpty()) { "Unsaved documents remain in the checkout: ${unsavedPaths()}." }
     }
 
-    fun snapshot(): Map<String, String?> = paths.associate { path -> root.relativize(path).toString() to diskFingerprint(path) }
+    fun snapshot(): Map<String, String?> = paths.associate { path -> root.relativize(path).invariantSeparatorsPathString to diskFingerprint(path) }
 
     fun verifyDisk(snapshot: Map<String, String?>) {
         requireExclusiveWrites()
         check(snapshot() == snapshot) { "The refactoring's files changed during Git verification." }
+    }
+
+    fun refreshFormattedDocuments(project: Project, changedPaths: Collection<String>) {
+        requireExclusiveWrites()
+        check(unsavedPaths().isEmpty()) { "Unsaved IntelliJ documents appeared during formatting." }
+        val fs = LocalFileSystem.getInstance()
+        val changedFiles = changedPaths.map(root::resolve)
+        CommandProcessor.getInstance().runUndoTransparentAction {
+            for (path in changedFiles) {
+                val file = checkNotNull(fs.findFileByNioFile(path)) { "IntelliJ could not refresh formatted file: $path." }
+                UndoUtil.forceUndoIn(file) {
+                    file.refresh(false, false)
+                    val document = documentManager.getCachedDocument(file) ?: return@forceUndoIn
+                    if (!documentMatchesDisk(file, document)) documentManager.reloadFromDisk(document, project)
+                    check(documentMatchesDisk(file, document)) { "The formatted document differs from disk: $path." }
+                }
+            }
+        }
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
     }
 
     fun expectedStaging(snapshot: Map<String, String?>, tracked: Set<String>): Map<String, Char> = buildMap {

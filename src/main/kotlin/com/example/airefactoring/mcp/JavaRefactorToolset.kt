@@ -913,7 +913,7 @@ class JavaRefactorToolset(
     private companion object {
         const val CHECKOUT_PATH_DESCRIPTION = "Required absolute path of the intended Git worktree root. It must match the IntelliJ project selected by projectPath."
         const val GIT_WRITE_DESCRIPTION =
-            " Use this tool for changes authorized by the user or included in an already-authorized plan. Requires a clean Git worktree and saved IntelliJ documents. A successful write is committed once and returns gitCommitSha, changedPaths, and worktreePath. A no-op creates no commit. On hardStop=true, stop and preserve the checkout for inspection."
+            " Use this tool for changes authorized by the user or included in an already-authorized plan. Requires a clean Git worktree and saved IntelliJ documents. A changed native refactoring returns gitCommitSha, changedPaths, and worktreePath. A tracked root Gradle wrapper runs format afterward and returns formatCommitSha if it changes files. A native no-op creates no commit. On hardStop=true, stop and preserve the checkout for inspection."
         const val JAVA_RENAME_DESCRIPTION =
             "Rename a Java class, method, field, parameter, or local variable through IntelliJ's native headless Rename. " +
                 "Select the exact declaration name using the range returned by java_locate_symbol. Specify the authorized new Java identifier. " +

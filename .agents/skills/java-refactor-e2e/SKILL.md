@@ -56,7 +56,11 @@ After every successful call:
 
 1. Re-read the files in `changedPaths` and confirm the native result and cross-file caller changes.
    Verify the returned `gitCommitSha` has exactly those paths and the tool's `Refactoring-Tool`
-   trailer. Check that the worktree is clean.
+   trailer. When the receipt includes `formatCommitSha`, verify that HEAD is that commit,
+   its only parent is `gitCommitSha`, its paths match `formattedPaths`, the reported `formatTask`
+   is `format`, and its trailer is
+   `Refactoring-Tool: gradle_format`. Otherwise the native commit is HEAD for a changed
+   operation. Check that the worktree is clean.
 2. Run IDEA diagnostics, then `./gradlew -p build/e2e-workspace check`.
 3. Inspect `build/e2e-sandbox/log_runE2eIde` for errors from the plugin, MCP Server, native handler, EDT,
    cancellation, or dialogs.

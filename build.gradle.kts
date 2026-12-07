@@ -99,16 +99,7 @@ intellijPlatform {
         ides { current() }
     }
 
-    // JetBrains Marketplace upload. Secrets are supplied per-invocation (CI or local shell),
-    // never committed:
-    //   export MARKETPLACE_TOKEN=...                       # marketplace.jetbrains.com publish token
-    //   export MARKETPLACE_CERTIFICATE_CHAIN="$(cat chain.crt)"
-    //   export MARKETPLACE_PRIVATE_KEY="$(cat key.pem)"
-    //   export MARKETPLACE_PRIVATE_KEY_PASSWORD=...
-    //   ./gradlew signPlugin publishPlugin
-    publishing {
-        token = providers.environmentVariable("MARKETPLACE_TOKEN")
-    }
+    // This fork distributes ZIPs through GitHub Releases only.
     signing {
         certificateChain = providers.environmentVariable("MARKETPLACE_CERTIFICATE_CHAIN")
         privateKey = providers.environmentVariable("MARKETPLACE_PRIVATE_KEY")
@@ -117,6 +108,11 @@ intellijPlatform {
 }
 
 tasks {
+    processResources {
+        from(files("LICENSE", "licenses/kotlinx-serialization.txt")) {
+            into("META-INF/licenses")
+        }
+    }
     test {
         useJUnit()
     }
@@ -133,8 +129,7 @@ gradle.taskGraph.whenReady {
         ).forEach { name ->
             check(providers.environmentVariable(name).isPresent) {
                 "signPlugin was requested but $name is not set. Export the three MARKETPLACE_* " +
-                    "variables from ~/.marketplace-certs (chain.crt, private.pem, password.txt) " +
-                    "in this shell before running Gradle; see AGENTS.md 'Dual distribution channels'."
+                    "variables for your own signing key before running Gradle."
             }
         }
     }

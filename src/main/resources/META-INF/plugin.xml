@@ -1,22 +1,15 @@
-<idea-plugin>
-    <id>io.github.lihuu.airefactoring</id>
-    <name>Java Refactoring MCP Tools</name>
-    <vendor email="18242685+lihuu@users.noreply.github.com" url="https://github.com/lihuu">lihuu</vendor>
+<idea-plugin url="https://github.com/findusl/java-refactoring-mcp-tools">
+    <id>io.github.findusl.java.refactoring.mcp</id>
+    <name>Java Refactoring MCP Tools (Git)</name>
+    <vendor email="dev@findusl.de" url="https://github.com/findusl">findusl</vendor>
 
-    <description><![CDATA[
-        Adds native Java refactoring operations to the IDE's built-in MCP Server, so AI coding
-        agents can plan and execute real IDE refactorings through MCP instead of editing source
-        text directly. Write tools require a clean Git worktree. A changed native refactoring
-        creates a commit and reports its paths. For Gradle projects, the tracked root wrapper
-        runs the format task and its changes get a separate commit. One editor Undo reverses
-        the refactoring in the worktree.
-
-        Exposes Java tools: rename, extract method, introduce variable / constant / field,
-        change signature (add parameter), inline variable / method, delete unused, move class, move
-        instance method, make static, convert to instance method, encapsulate fields, extract
-        interface / superclass, pull members up / push members down, use interface where possible,
-        introduce parameter object, replace method with method object, extract delegate, replace
-        inheritance with delegation, plus a read-only symbol locator.
+    <description><![CDATA[Refactor Java code through IntelliJ IDEA's built-in MCP Server and review each change in Git.
+        <p>Use native Rename, Extract Method, Move Class, Delete Unused and other refactorings from an MCP client.
+        The read-only symbol locator returns exact declaration ranges.</p>
+        <p>Write tools require a clean checkout. Each changed refactoring creates a local commit.
+        A tracked root Gradle wrapper runs the format task and records formatting separately.
+        Only open trusted projects because Git hooks and Gradle builds execute locally.</p>
+        <p>Independent fork of Java Refactoring MCP Tools by lihuu. Uninstall the original before use.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>

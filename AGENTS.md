@@ -41,44 +41,8 @@ the user requests real acceptance, read and follow
 `.agents/skills/java-refactor-e2e/SKILL.md`. It defines the disposable Java fixture, dedicated IDEA
 sandbox, real MCP discovery/call checks, diagnostics/build, logs, and one-Undo verification.
 
-## Dual distribution channels (Marketplace + GitHub)
+## Releases
 
-Two long-lived branches are cut from one codebase and released in lockstep:
-
-- `main` — the Marketplace channel. It must stay review-safe: no platform Internal API usage that
-  would fail Marketplace verification. `java_introduce_parameter` (platform Internal API) lives
-  only on the GitHub branch and must never be merged back into `main`. Store releases (1.0.4,
-  1.0.5, ...) are cut from `main`.
-- `github-distribution` — the GitHub channel: `main` plus the tools Marketplace review rejects.
-  Its release versions must sort strictly above the store version they are cut from — append
-  `.1` to the store version (store 1.0.4 → GitHub 1.0.4.1, store 1.0.5 → GitHub 1.0.5.1). When
-  signing is used, both channels use the same Marketplace certificate so cross-channel updates
-  never raise signature warnings.
-
-Workflow:
-
-1. All development happens on `main` through a feature branch and a pull request — direct
-   pushes to `main` are blocked by a repository ruleset ("main: pull requests only"; no bypass,
-   no required approvals, so the author merges their own PR). Open one PR per change, into
-   `main` only — do not mirror PRs into `github-distribution`.
-2. Sync `github-distribution` only when cutting a GitHub-channel release, through a pull
-   request with base `github-distribution` and head `main` (`gh pr create --base
-   github-distribution --head main`; both branches are protected by rulesets, so no direct
-   pushes). This sync PR is the only PR allowed to target `github-distribution`, and merging
-   it must NOT use `--delete-branch`: its head is `main`, and gh would delete the local
-   `main` branch. Expect conflicts in exactly three places: `JavaRefactorToolset.kt` / its
-   tests / result mappings, and `gradle.properties` (version). Resolve by keeping both
-   sides — the store code AND the restored tool registration.
-3. Then bump `pluginVersion` to the store version + `.1`, run `./gradlew test`, `buildPlugin`,
-   sign, and publish a GitHub Release with the signed zip attached. Tag the GitHub release
-   `v<version>` on `github-distribution` and tag the store release `v<version>` on `main`.
-4. Signing is part of the release flow. The distribution certificate lives in
-   `~/.marketplace-certs` (`chain.crt`, `private.pem`, `password.txt` — a locally generated
-   self-issued pair, valid through 2027-09-02; regenerate before expiry). There is no
-   Marketplace portal certificate feature. Export the env vars from those files in the same
-   shell before `./gradlew signPlugin`; without them the task silently SKIPS. The marketplace
-   signature is embedded at ZIP level (a ~2175-byte block inserted before the central
-   directory) — the plugin jars stay byte-identical between signed and unsigned builds, so
-   NEVER conclude an artifact is unsigned because jar hashes match. Verify a signature by
-   checking that the signed zip is ~2175 bytes larger and that the bytes just before the
-   central directory contain the certificate (openssl dates, CN=lihuu).
+Use `main` for this fork. Follow [RELEASING.md](RELEASING.md) for numeric minor releases,
+acceptance checks and GitHub publishing. Preserve upstream attribution and this fork's distinct
+plugin ID. Never publish this distribution to the upstream Marketplace listing.

@@ -1062,7 +1062,7 @@ class JavaRefactorToolset(
                 "and standalone locals with a simple literal or a verifiably preserved call. " +
                 "The plugin chooses the native quick-fix or Safe Delete and refuses unsafe usages, " +
                 "ambiguous effects, suppressed findings and unsupported targets. " +
-                "The tool never uses direct text edits. Leave refused optional cleanup in place."
+                "The tool never uses direct text edits. A refusal alone does not justify deletion or suppression."
 
         const val CONVERT_TO_INSTANCE_METHOD_DESCRIPTION =
             "Converts one Java static method to an instance method using IntelliJ's native " +

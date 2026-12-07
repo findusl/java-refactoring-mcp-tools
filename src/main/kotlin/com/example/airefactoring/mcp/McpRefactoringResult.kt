@@ -1,5 +1,6 @@
 package com.example.airefactoring.mcp
 
+import com.example.airefactoring.refactoring.SourceRange
 import com.example.airefactoring.refactoring.makestatic.JavaMakeStaticMemberKind
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -117,6 +118,7 @@ data class McpRefactoringResult private constructor(
     val formattedPaths: List<String>? = null,
     val gitError: String? = null,
     val hardStop: Boolean? = null,
+    val suggestedRange: SourceRange? = null,
 ) {
     fun toJson(): String = JSON.encodeToString(this)
 
@@ -651,7 +653,7 @@ data class McpRefactoringResult private constructor(
             summary = summary,
         )
 
-        fun failure(code: McpRefactoringErrorCode, message: String) =
-            McpRefactoringResult(ok = false, code = code, message = message)
+        fun failure(code: McpRefactoringErrorCode, message: String, suggestedRange: SourceRange? = null) =
+            McpRefactoringResult(ok = false, code = code, message = message, suggestedRange = suggestedRange)
     }
 }

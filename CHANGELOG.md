@@ -4,6 +4,14 @@ Changes to the [findusl fork](https://github.com/findusl/java-refactoring-mcp-to
 [upstream 1.0.5](https://github.com/lihuu/java-refactoring-mcp-tools/tree/33ab53bcde58dd21963a715a425aceb8895a37a1).
 Each release has a matching Git tag and an installable ZIP.
 
+## 1.1.1 — 2026-12-07
+
+### Fixed null checks in Extract Method
+
+- Keep a caller's null check visible when extracting a condition would hide a later dereference from static analysis. The tool refuses recognized cases before writing. For a two-part condition, it returns the exact range of the second operand so the client can retry the extraction.
+- When an explicit short-circuit check protects the new private helper call, IntelliJ's native quick-fix can remove a redundant JSpecify or JetBrains `@Nullable` copied to the generated parameter. The result reports this adjustment in the same refactoring commit.
+- Run the project's nullness checks after extraction. This safeguard covers direct local and parameter guards, and does not attempt to model arbitrary control flow.
+
 ## 1.1.0 — 2026-12-07
 
 Use IntelliJ's native Java refactorings from your MCP client and review each operation as a Git commit.

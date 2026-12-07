@@ -26,6 +26,22 @@ and `checkoutPath` to verify the intended Git worktree.
 The tool ignores the user's current editor selection — it resolves the supplied range against the
 latest document and PSI state on every call.
 
+### Extracting conditions with nullable inputs
+
+If a caller uses `x` after an early return, keep the null check in that caller. For example, in
+`if (x == null || x.status() != ACTIVE) return;`, select just `x.status() != ACTIVE`.
+The tool refuses recognized full conditions with `UNSUPPORTED_EXPRESSION` before writing.
+For two operands, the refusal includes `suggestedRange` with the second operand's `startLine`,
+`startColumn`, `endLine` and `endColumn`. Check that the helper name still describes this smaller
+expression, then retry with those coordinates if the file is unchanged. Longer chains require a
+new selection. The tool never silently changes the requested range.
+
+For a direct two-operand `||` or `&&` guard on a local or parameter, the plugin can apply IntelliJ's
+Remove Annotation quick-fix to a copied JSpecify or JetBrains `@Nullable` on the new private
+helper parameter. The original declaration stays annotated. The fix is reported in `summary`
+and belongs to the same commit and Undo. Always compile with the project's own nullness checker.
+Fields, indirect checks and complex flow are outside this safeguard.
+
 ## Example response
 
 On success the tool returns a JSON envelope that echoes which project the refactoring ran in, so a

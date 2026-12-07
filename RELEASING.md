@@ -1,8 +1,8 @@
 # Releasing the Git fork
 
 This fork ships from `main` on [GitHub Releases](https://github.com/findusl/java-refactoring-mcp-tools/releases).
-Use the next numeric minor version for each release, for example `1.1.0` → `1.2.0`. Keep the plugin
-ID stable. There is no Marketplace upload or separate distribution branch.
+Use a patch release for bug fixes (1.1.0 → 1.1.1) and a minor release for new features
+(1.1.1 → 1.2.0). Keep the plugin ID stable. There is no Marketplace upload or separate distribution branch.
 
 ## 1. Prepare
 

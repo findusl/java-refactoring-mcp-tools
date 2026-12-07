@@ -35,7 +35,7 @@ class ExtractMethodOperation(
             val trimmedName = methodName.trim()
             when (val resolution = resolver.resolve(project, pathInProject, range)) {
                 is SelectionResolution.Failure -> McpRefactoringResult
-                    .failure(resolution.code, resolution.message)
+                    .failure(resolution.code, resolution.message, resolution.suggestedRange)
                     .toJson()
                 is SelectionResolution.Success -> {
                     val selection = resolution.selection

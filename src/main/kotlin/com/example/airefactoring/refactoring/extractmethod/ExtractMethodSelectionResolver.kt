@@ -25,6 +25,7 @@ sealed class SelectionResolution {
     data class Failure(
         val code: McpRefactoringErrorCode,
         val message: String,
+        val suggestedRange: SourceRange? = null,
     ) : SelectionResolution()
 }
 
@@ -52,6 +53,7 @@ class ExtractMethodSelectionResolver(
             target.endOffset,
         )
         val elements: Array<PsiElement> = if (expression != null) {
+            NullablePredicate.checkSelection(expression, target.document)?.let { return it }
             arrayOf(expression)
         } else {
             CodeInsightFrontbackUtil.findStatementsInRange(

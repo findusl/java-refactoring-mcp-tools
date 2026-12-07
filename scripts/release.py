@@ -93,7 +93,7 @@ def main():
     props = dict(line.split("=", 1) for line in Path("gradle.properties").read_text().splitlines()
                  if line.startswith("plugin") and "=" in line)
     version = props["pluginVersion"]
-    require(re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.0", version), "Expected major.minor.0")
+    require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version), "Expected major.minor.patch")
     tag = "v" + version
     sections = re.split(r"^## ", Path("CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
     require(len(sections) > 1 and sections[1].startswith(version + " — "), "Missing current changelog entry.")

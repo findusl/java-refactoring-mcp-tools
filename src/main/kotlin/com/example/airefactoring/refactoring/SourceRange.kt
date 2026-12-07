@@ -1,9 +1,12 @@
 package com.example.airefactoring.refactoring
 
+import kotlinx.serialization.Serializable
+
 /**
  * A 1-based source range supplied by an MCP client. The start is inclusive and the end is
  * exclusive, so [endColumn] identifies the column immediately after the selected text.
  */
+@Serializable
 data class SourceRange(
     val startLine: Int,
     val startColumn: Int,

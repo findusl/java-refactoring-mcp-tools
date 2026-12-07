@@ -43,6 +43,6 @@ sandbox, real MCP discovery/call checks, diagnostics/build, logs, and one-Undo v
 
 ## Releases
 
-Use `main` for this fork. Follow [RELEASING.md](RELEASING.md) for numeric minor releases,
+Use `main` for this fork. Follow [RELEASING.md](RELEASING.md) for numeric patch and minor releases,
 acceptance checks and GitHub publishing. Preserve upstream attribution and this fork's distinct
 plugin ID. Never publish this distribution to the upstream Marketplace listing.

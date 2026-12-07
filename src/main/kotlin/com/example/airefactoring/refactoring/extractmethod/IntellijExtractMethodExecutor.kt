@@ -21,6 +21,7 @@ class IntellijExtractMethodExecutor internal constructor(
         elements: Array<PsiElement>,
         methodName: String,
     ): String {
+        var adjusted = false
         val command = Runnable {
             val processor = PlatformExtractMethodHandler.getProcessor(project, elements, file, false)
                 ?: throw ExtractMethodPreparationException(
@@ -40,6 +41,7 @@ class IntellijExtractMethodExecutor internal constructor(
             // populate it explicitly or generateEmptyMethod() NPEs on a null array.
             processor.setDataFromInputVariables()
             PlatformExtractMethodHandler.extractMethod(project, processor)
+            adjusted = NullablePredicate.fixCopiedAnnotation(processor)
             documentPersistence.persist(project, setOf(file.virtualFile))
         }
 
@@ -53,6 +55,7 @@ class IntellijExtractMethodExecutor internal constructor(
         }
         if (ApplicationManager.getApplication().isDispatchThread) wrapped.run()
         else ApplicationManager.getApplication().invokeAndWait(wrapped)
-        return "Extracted method '$methodName'."
+        return "Extracted method '$methodName'." +
+            if (adjusted) " Removed a copied @Nullable from the guarded private helper parameter." else ""
     }
 }

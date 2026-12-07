@@ -2,10 +2,13 @@ package com.example.airefactoring.refactoring.safedelete
 
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.smartReadAction
+import com.intellij.openapi.command.CommandProcessor
+import com.intellij.modcommand.ModCommandExecutor
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.refactoring.RefactoringBundle
 import com.intellij.refactoring.safeDelete.SafeDeleteProcessor
 import com.intellij.refactoring.safeDelete.SafeDeleteProcessorDelegate
@@ -40,8 +43,40 @@ class IntellijSafeDeleteExecutor internal constructor(
     override suspend fun delete(
         project: Project,
         preparation: SafeDeletePreparation,
-    ): SafeDeleteExecutionResult = withContext(Dispatchers.EDT) {
-        val element = requireCurrentElement(project, preparation)
+    ): SafeDeleteExecutionResult {
+        val tracker = PsiModificationTracker.getInstance(project)
+        val (stamp, localEdit) = smartReadAction(project) {
+            val element = requireCurrentElement(project, preparation)
+            tracker.modificationCount to UnusedDeclarationCheck.inspect(element)
+        }
+        return withContext(Dispatchers.EDT) {
+            if (stamp != tracker.modificationCount) {
+                throw SafeDeletePreparationException("Project changed after the unused declaration check.")
+            }
+            val target = requireCurrentElement(project, preparation)
+            if (localEdit == null) deleteMember(project, target)
+            else deleteLocal(project, localEdit)
+            SafeDeleteExecutionResult(
+                targetDescription = preparation.targetDescription,
+                nativeUsageCount = 0,
+                summary = "Deleted unused ${preparation.targetDescription}.",
+            )
+        }
+    }
+
+    private fun deleteLocal(project: Project, edit: UnusedDeclarationCheck.LocalEdit) {
+        val commands = CommandProcessor.getInstance()
+        commands.executeCommand(project, {
+            commands.markCurrentCommandAsGlobal(project)
+            val result = ModCommandExecutor.getInstance().executeInBatch(edit.context, edit.update)
+            if (result != ModCommandExecutor.Result.SUCCESS) {
+                throw SafeDeletePreparationException(result.message)
+            }
+        }, "Delete unused local", null)
+        documentPersistence.persist(project, setOf(edit.update.file()))
+    }
+
+    private fun deleteMember(project: Project, element: PsiElement) {
         val targetFile = element.containingFile.virtualFile
 
         val processor = SafeDeleteProcessor.createInstance(
@@ -64,19 +99,16 @@ class IntellijSafeDeleteExecutor internal constructor(
             )
         }
 
+        if (usages.isNotEmpty()) {
+            throw SafeDeleteConflictException("Safe Delete would also affect other usages.")
+        }
         processor.setPreviewUsages(false)
         processor.run()
-        documentPersistence.persist(project, affectedVirtualFiles(targetFile, usages))
-
-        SafeDeleteExecutionResult(
-            targetDescription = preparation.targetDescription,
-            nativeUsageCount = usages.size,
-            summary = "Deleted ${preparation.targetDescription}.",
-        )
+        documentPersistence.persist(project, setOf(targetFile))
     }
 
     /**
-     * De-references the resolver's smart pointer only on the EDT and proves the element is still
+     * Dereferences the resolver's smart pointer and proves the element is still
      * valid, still in the expected file, and still described exactly as it was when resolved.
      */
     private fun requireCurrentElement(
@@ -102,14 +134,6 @@ class IntellijSafeDeleteExecutor internal constructor(
             )
         }
         return element
-    }
-
-    private fun affectedVirtualFiles(
-        targetFile: VirtualFile,
-        usages: Array<UsageInfo>,
-    ): Set<VirtualFile> = buildSet {
-        add(targetFile)
-        usages.mapNotNullTo(this) { it.element?.containingFile?.virtualFile }
     }
 
     /** Invokes the processor's protected `findUsages()` through reflection. */

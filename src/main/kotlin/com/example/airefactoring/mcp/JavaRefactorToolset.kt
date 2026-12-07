@@ -328,15 +328,15 @@ class JavaRefactorToolset(
     }
 
     @McpTool
-    @McpDescription(SAFE_DELETE_DESCRIPTION + GIT_WRITE_DESCRIPTION)
-    suspend fun java_safe_delete(
+    @McpDescription(DELETE_UNUSED_DESCRIPTION + GIT_WRITE_DESCRIPTION)
+    suspend fun java_delete_unused(
         @McpDescription("Java file path relative to the project root") pathInProject: String,
         @McpDescription("1-based inclusive start line") startLine: Int,
         @McpDescription("1-based inclusive start column") startColumn: Int,
         @McpDescription("1-based line containing the exclusive end position") endLine: Int,
         @McpDescription("1-based exclusive end column") endColumn: Int,
         @McpDescription(CHECKOUT_PATH_DESCRIPTION) checkoutPath: String,
-    ): String = gitProtectedWrite("java_safe_delete", checkoutPath, pathInProject) { project ->
+    ): String = gitProtectedWrite("java_delete_unused", checkoutPath, pathInProject) { project ->
         javaSafeDeleteOperation.execute(
             project,
             pathInProject,
@@ -1056,18 +1056,13 @@ class JavaRefactorToolset(
                 "when the native refactoring refuses the request. Returns JSON with ok=true on success " +
                 "or ok=false with a stable error code on failure."
 
-        const val SAFE_DELETE_DESCRIPTION =
-            "Deletes one Java declaration using IntelliJ's native Safe Delete refactoring. Use it " +
-                "after reading the declaration and all of its usages, presenting the deletion and " +
-                "its consequences, and confirming the change is authorized. The native processor finds every " +
-                "usage and refuses the deletion when any unsafe usages remain, so the agent must " +
-                "never guess whether a target is safe. The target is a project-relative Java file " +
-                "path and a 1-based source range (start inclusive, end exclusive) that exactly " +
-                "matches the declaration name or the complete element. Re-read the modified file " +
-                "and run diagnostics, build, and tests after success. The tool never uses direct text edits, " +
-                "patches, whole-file rewrites, or direct PSI mutation as a fallback when the " +
-                "native refactoring refuses the target. Returns JSON with ok=true on success or " +
-                "ok=false with a stable error code on failure."
+        const val DELETE_UNUSED_DESCRIPTION =
+            "Deletes one unused Java declaration confirmed by the active IntelliJ inspection. " +
+                "Select the exact declaration name. Supports plain private methods, private nested classes " +
+                "and standalone locals with a simple literal or a verifiably preserved call. " +
+                "The plugin chooses the native quick-fix or Safe Delete and refuses unsafe usages, " +
+                "ambiguous effects, suppressed findings and unsupported targets. " +
+                "The tool never uses direct text edits. Leave refused optional cleanup in place."
 
         const val CONVERT_TO_INSTANCE_METHOD_DESCRIPTION =
             "Converts one Java static method to an instance method using IntelliJ's native " +

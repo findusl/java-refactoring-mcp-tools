@@ -2,6 +2,7 @@ package com.example.airefactoring.refactoring.safedelete
 
 import com.example.airefactoring.refactoring.SourceRange
 import com.example.airefactoring.refactoring.RecordingNativeRefactoringDocumentPersister
+import com.intellij.codeInspection.deadCode.UnusedDeclarationInspection
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.command.undo.UndoManager
@@ -38,12 +39,13 @@ class IntellijSafeDeleteExecutorTest : LightJavaCodeInsightFixtureTestCase() {
         val root = LocalFileSystem.getInstance()
             .refreshAndFindFileByPath(project.basePath!!)!!
         PsiTestUtil.addSourceContentToRoots(module, root)
+        myFixture.enableInspections(UnusedDeclarationInspection())
     }
 
     fun testDeletesUnreferencedMethodHeadlesslyWithOneUndo() {
         mirrorRealFile(
             "UnusedMethod.java",
-            "class UnusedMethod { void unusedMethod() {} }",
+            "class UnusedMethod { private void unusedMethod() {} }",
         )
         val preparation = resolve("UnusedMethod.java", "unusedMethod")
         val original = documentText("UnusedMethod.java")
@@ -75,7 +77,7 @@ class IntellijSafeDeleteExecutorTest : LightJavaCodeInsightFixtureTestCase() {
     fun testSuccessfulSafeDeletePersistsOnlyTheTargetFile() {
         mirrorRealFile(
             "PersistenceUnusedMethod.java",
-            "class PersistenceUnusedMethod { void unusedMethod() {} }",
+            "class PersistenceUnusedMethod { private void unusedMethod() {} }",
         )
         val preparation = resolve("PersistenceUnusedMethod.java", "unusedMethod")
         val persister = RecordingNativeRefactoringDocumentPersister()
@@ -89,10 +91,84 @@ class IntellijSafeDeleteExecutorTest : LightJavaCodeInsightFixtureTestCase() {
         persister.assertPersistedExactly("PersistenceUnusedMethod.java")
     }
 
+    fun testRemovesOnlyTheUnusedPrivateNestedClass() {
+        val path = "NestedExample.java"
+        mirrorRealFile(path, "class NestedExample { private static class Old {} void keep() {} }")
+        delete(path, "Old")
+        assertFalse(documentText(path).contains("class Old"))
+        assertTrue(documentText(path).contains("void keep()"))
+    }
+
+    fun testPreservesLocalCallAndSupportsOneUndo() {
+        val path = "LocalCall.java"
+        val original = """class LocalCall {
+            int count;
+            int advance() { return ++count; }
+            void run() {
+                int discarded = advance();
+            }
+        }""".trimIndent()
+        mirrorRealFile(path, original)
+        delete(path, "discarded")
+        assertEquals(original.replace("int discarded = ", ""), documentText(path))
+        val previous = TestDialogManager.setTestDialog(TestDialog.OK)
+        try {
+            UndoManager.getInstance(project).undo(null)
+        } finally {
+            TestDialogManager.setTestDialog(previous)
+        }
+        assertEquals(original, documentText(path))
+    }
+
+    fun testRemovesUnusedLiteral() {
+        val path = "LiteralLocal.java"
+        mirrorRealFile(path, "class LiteralLocal { void run() { boolean obsolete = true; } }")
+        delete(path, "obsolete")
+        assertFalse(documentText(path).contains("obsolete"))
+    }
+
+    fun testRefusesUncertainAndLiveDeclarationsWithoutWriting() {
+        val path = "KeepDeclarations.java"
+        val original = """class KeepDeclarations {
+            @interface Hook {}
+            @Hook private void callback() {}
+            @SuppressWarnings("unused") private void suppressed() {}
+            public void published() {}
+            private static class Annotated { @Hook void handler() {} }
+            private int field;
+            void run(Integer boxed, int divisor) throws Exception {
+                int unboxed = boxed;
+                int quotient = 10 / divisor;
+                int first = 1, second = 2;
+                int usedLocal = 7;
+                System.out.println(usedLocal);
+                try (AutoCloseable resource = () -> {}) {}
+            }
+        }""".trimIndent()
+        mirrorRealFile(path, original)
+        for (name in listOf("callback", "suppressed", "published", "Annotated", "field", "unboxed",
+                "quotient", "first", "usedLocal", "resource")) {
+            try {
+                delete(path, name)
+                fail("Unexpected deletion of $name")
+            } catch (e: SafeDeletePreparationException) {
+                assertFalse(e.message.isNullOrEmpty())
+            } catch (e: SafeDeleteConflictException) {
+                assertEquals("usedLocal", name)
+            }
+            assertEquals(original, documentText(path))
+        }
+    }
+
+    private fun delete(path: String, name: String) {
+        val selection = resolve(path, name)
+        runWithThrowingDialog { runExecutor { executor.delete(project, selection) } }
+    }
+
     fun testReferencedMethodThrowsConflictWithoutMutation() {
         mirrorRealFile(
             "StillUsed.java",
-            "class StillUsed { void stillUsed() {} void call() { stillUsed(); } }",
+            "class StillUsed { private void stillUsed() {} void call() { stillUsed(); } }",
         )
         val preparation = resolve("StillUsed.java", "stillUsed")
         val original = documentText("StillUsed.java")
@@ -112,7 +188,7 @@ class IntellijSafeDeleteExecutorTest : LightJavaCodeInsightFixtureTestCase() {
     fun testStalePointerThrowsPreparationExceptionWithoutMutation() {
         mirrorRealFile(
             "Stale.java",
-            "class Stale { void staleMethod() {} }",
+            "class Stale { private void staleMethod() {} }",
         )
         val preparation = resolve("Stale.java", "staleMethod")
         val document = document("Stale.java")

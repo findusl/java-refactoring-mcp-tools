@@ -65,7 +65,8 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue("java_introduce_constant missing", "java_introduce_constant" in names)
         assertTrue("java_introduce_field missing", "java_introduce_field" in names)
         assertFalse("java_introduce_parameter must not be exposed", "java_introduce_parameter" in names)
-        assertTrue("java_safe_delete missing", "java_safe_delete" in names)
+        assertFalse("raw Safe Delete must not be exposed", "java_safe_delete" in names)
+        assertTrue("java_delete_unused missing", "java_delete_unused" in names)
         assertTrue("java_move_instance_method missing", "java_move_instance_method" in names)
         assertTrue("java_make_static missing", "java_make_static" in names)
         assertTrue("java_convert_to_instance_method missing", "java_convert_to_instance_method" in names)
@@ -401,10 +402,10 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(description.contains("does not support general Change Signature"))
     }
 
-    fun testSafeDeleteSchemaContainsExactlyFiveDeclaredArguments() {
+    fun testDeleteUnusedSchema() {
         val descriptor = ReflectionToolsProvider().getTools()
             .map { it.descriptor }
-            .single { it.name == "java_safe_delete" }
+            .single { it.name == "java_delete_unused" }
 
         assertEquals(
             setOf(
@@ -419,10 +420,10 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         )
     }
 
-    fun testSafeDeleteDescriptionStatesAgentAndSafetyContract() {
+    fun testDeleteUnusedDescriptionStatesAgentAndSafetyContract() {
         val description = ReflectionToolsProvider().getTools()
             .map { it.descriptor }
-            .single { it.name == "java_safe_delete" }
+            .single { it.name == "java_delete_unused" }
             .description
 
         assertTrue(description.contains("Safe Delete"))

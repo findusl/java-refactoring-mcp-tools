@@ -57,7 +57,7 @@ class JavaSafeDeleteOperationTest : LightJavaCodeInsightFixtureTestCase() {
         val obj = Json.parseToJsonElement(json).jsonObject
 
         assertTrue(obj.getValue("ok").jsonPrimitive.boolean)
-        assertEquals("java_safe_delete", obj.getValue("operation").jsonPrimitive.content)
+        assertEquals("java_delete_unused", obj.getValue("operation").jsonPrimitive.content)
         assertEquals(project.basePath, obj.getValue("projectBasePath").jsonPrimitive.content)
         assertEquals(NESTED_FILE, obj.getValue("filePath").jsonPrimitive.content)
         assertEquals("SdNested.unusedMethod", obj.getValue("targetDescription").jsonPrimitive.content)

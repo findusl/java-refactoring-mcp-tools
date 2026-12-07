@@ -2,7 +2,7 @@
 
 Native IntelliJ Java refactoring tools for AI coding agents, via MCP. This IntelliJ IDEA plugin
 extends the IDE's built-in MCP Server with PSI-aware Java refactorings — Extract Method, Change
-Signature (add parameter), Move Class, Safe Delete, and more — so an MCP client such as Claude Code
+Signature (add parameter), Move Class, Delete Unused, and more — so an MCP client such as Claude Code
 or Codex can invoke IntelliJ IDEA's native refactoring engine instead of rewriting Java with text
 patches.
 
@@ -11,7 +11,7 @@ never calls an LLM itself.
 
 The plugin exposes `java_*` tools (plus a read-only symbol locator): local extractions
 (extract method, introduce variable/constant/field), API evolution (change signature,
-inline variable/method, safe delete), member ownership (move instance method, make static,
+inline variable/method, delete unused), member ownership (move instance method, make static,
 convert to instance method, encapsulate fields), type structure (extract interface/superclass,
 pull/push members, use interface where possible), complex structural operations (introduce
 parameter object, replace method with method object, extract delegate, replace inheritance with
@@ -143,6 +143,18 @@ response contains `hardStop`, `gitError`, and `worktreePath`. Preserve the files
 inspection and end the run. A later authorized operation goes through the same preflight after
 manual recovery.
 One IDE Undo still reverses the native edits in the worktree. The Git commit remains in history.
+
+### Delete Unused
+
+Version `1.0.6-codex.3` replaces `java_safe_delete` with `java_delete_unused`. Pass the exact
+declaration name range from `java_locate_symbol` and the checkout path. The plugin checks the
+active Java unused declaration inspection, suppressions and references before writing.
+
+For an unannotated private method or private nested class, IntelliJ must offer Safe Delete and
+report zero usages. For a standalone local, the plugin accepts one native quick-fix preview
+that removes a trivial binding or retains a direct call without changing its evaluation.
+Resources, implicit unboxing, uncertain generic conversions, annotated members and published
+APIs are outside the supported set. A refusal leaves optional cleanup for review.
 
 ### Gradle formatting
 

@@ -295,7 +295,7 @@ data class McpRefactoringResult private constructor(
             summary: String,
         ) = McpRefactoringResult(
             ok = true,
-            operation = "java_safe_delete",
+            operation = "java_delete_unused",
             projectBasePath = projectBasePath,
             filePath = filePath,
             targetDescription = targetDescription,

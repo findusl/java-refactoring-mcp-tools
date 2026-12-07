@@ -42,7 +42,7 @@ The fixture template is never edited directly. Re-run `prepareE2eFixture` (or re
 | Introduce Constant / Introduce Field | literals `12` or `"order-"` in `RefactoringSamples` |
 | Change Signature | `RefactoringSamples.formatLabel` or `calculateTax` |
 | Rename | `Invoice` and its use in `Checkout` |
-| Safe Delete | `RefactoringSamples.unusedHelper` |
+| Delete Unused | `RefactoringSamples.unusedHelper` |
 | Move Instance Method | `Invoice.applyDiscount(Customer)` and `Checkout.charge` |
 | Future field encapsulation | `RefactoringSamples.mutableCount` |
 

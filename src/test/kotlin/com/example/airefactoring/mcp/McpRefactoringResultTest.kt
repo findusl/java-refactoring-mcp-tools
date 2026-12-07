@@ -405,7 +405,7 @@ class McpRefactoringResultTest : TestCase() {
         ).jsonObject
 
         assertTrue(obj.getValue("ok").jsonPrimitive.boolean)
-        assertEquals("java_safe_delete", obj.getValue("operation").jsonPrimitive.content)
+        assertEquals("java_delete_unused", obj.getValue("operation").jsonPrimitive.content)
         assertEquals("/project", obj.getValue("projectBasePath").jsonPrimitive.content)
         assertEquals("src/main/java/example/Service.java", obj.getValue("filePath").jsonPrimitive.content)
         assertEquals("method obsolete()", obj.getValue("targetDescription").jsonPrimitive.content)

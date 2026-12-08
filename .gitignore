@@ -20,3 +20,6 @@ docs/
 .zcode/
 .superpowers/
 .kotlin/
+
+# Local workspace files
+/.local/

@@ -9,7 +9,7 @@ commit**, with any Gradle formatting in a separate commit. The plugin runs insid
 MCP Server and makes no model calls.
 
 [Download the plugin](https://github.com/findusl/java-refactoring-mcp-tools/releases/latest) ·
-[Tool reference](TOOLS.md) · [Changelog](CHANGELOG.md) · [Release process](RELEASING.md)
+[Codex skill](#codex-skill) · [Tool reference](TOOLS.md) · [Changelog](CHANGELOG.md) · [Release process](RELEASING.md)
 
 ## What a refactoring looks like
 
@@ -71,6 +71,27 @@ The checksum checks the download against the release. It does not authenticate t
 - **Review failures before retrying.** If `hardStop` is set, inspect the files, index and recent
   commits. A formatter failure can leave a successful native commit. IDEA Undo affects the editor
   and worktree only. Use Git to revert committed changes.
+
+## Codex skill
+
+The [refactor-java skill](skills/refactor-java/SKILL.md) is the workflow I use for one refactoring
+round. Codex picks one improvement, runs the baseline and final tests, then asks two independent
+reviewers to check readability and runtime behavior. Use it as a starting point for your own repository.
+
+1. Connect Codex to IntelliJ as described under [Installation](#installation). The skill uses
+   the MCP router and assumes the server is named `idea`. If you renamed it, update
+   `mcp__idea__execute_tool` in your copy of the [tool reference](skills/refactor-java/references/intellij-tools.md).
+2. Copy the entire [skills/refactor-java](skills/refactor-java) directory from this repository
+   into `.agents/skills/refactor-java/` at the root of your Java repository. Keep the references
+   and Python 3 range helper alongside `SKILL.md`.
+3. Ask Codex to adapt the copy before running it. For example:
+
+   > Read our build files and CI configuration. Adapt `.agents/skills/refactor-java/SKILL.md`
+   > to use our JDK, compile and test commands, lint checks and module boundaries. Identify
+   > where to get PMD and CPD findings or how to run them. Only edit the skill for now.
+
+4. Review and commit the adapted skill so the worktree is clean. In Codex, try
+   `$refactor-java Improve one operation in the invoicing module and run the project's checks.`
 
 ## Available tools
 

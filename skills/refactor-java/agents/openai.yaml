@@ -1,0 +1,3 @@
+interface:
+  display_name: "Refactor Java"
+  short_description: "Refactor, test and review one Java operation in IntelliJ"

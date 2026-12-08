@@ -9,7 +9,7 @@ commit**, with any Gradle formatting in a separate commit. The plugin runs insid
 MCP Server and makes no model calls.
 
 [Download the plugin](https://github.com/findusl/java-refactoring-mcp-tools/releases/latest) ·
-[Codex skill](#codex-skill) · [Tool reference](TOOLS.md) · [Changelog](CHANGELOG.md) · [Release process](RELEASING.md)
+[Refactoring skill](#refactoring-skill) · [Tool reference](TOOLS.md) · [Changelog](CHANGELOG.md) · [Release process](RELEASING.md)
 
 ## What a refactoring looks like
 
@@ -60,38 +60,28 @@ GitHub builds are unsigned. To check a manual download, save the ZIP and `SHA256
 directory and run `shasum -a 256 -c SHA256SUMS` (Linux also supports `sha256sum -c SHA256SUMS`).
 The checksum checks the download against the release. It does not authenticate the publisher.
 
-## Before enabling writes
+## Refactoring skill
 
-- **Use a dedicated clean worktree.** Save editor buffers and resolve staged, unstaged and untracked
-  files. Pass the open project root as `projectPath` and the same absolute root as `checkoutPath`.
-  Keep other writers out of the checkout during a call.
-- **Trust the build and hooks.** A write runs without an interactive preview. Git hooks can run,
-  and a tracked root wrapper runs `./gradlew format` without file arguments after a native commit.
-  Start from a formatted baseline. The guard stops on unrelated paths or unexpected changes.
-- **Review failures before retrying.** If `hardStop` is set, inspect the files, index and recent
-  commits. A formatter failure can leave a successful native commit. IDEA Undo affects the editor
-  and worktree only. Use Git to revert committed changes.
+I use [refactor-java](skills/refactor-java/SKILL.md) with Codex. Each round focuses on one
+improvement. The agent runs tests before and after the change, then asks two independent
+reviewers to check readability and runtime behavior.
 
-## Codex skill
+Use the skill as a starting point for your own agent and repository.
 
-The [refactor-java skill](skills/refactor-java/SKILL.md) is the workflow I use for one refactoring
-round. Codex picks one improvement, runs the baseline and final tests, then asks two independent
-reviewers to check readability and runtime behavior. Use it as a starting point for your own repository.
+1. Copy the entire [skills/refactor-java](skills/refactor-java) directory into your agent's
+   project skills folder, for example `.agents/skills/refactor-java/`. Include the tool
+   reference, PMD ruleset and Python 3 range helper.
+2. Adapt the [IntelliJ router calls](skills/refactor-java/references/intellij-tools.md#call-through-the-router)
+   and reviewer instructions to your agent. The examples assume the MCP server is named `idea`.
+3. Give your agent a prompt like this to tailor the workflow to your project.
 
-1. Connect Codex to IntelliJ as described under [Installation](#installation). The skill uses
-   the MCP router and assumes the server is named `idea`. If you renamed it, update
-   `mcp__idea__execute_tool` in your copy of the [tool reference](skills/refactor-java/references/intellij-tools.md).
-2. Copy the entire [skills/refactor-java](skills/refactor-java) directory from this repository
-   into `.agents/skills/refactor-java/` at the root of your Java repository. Keep the references
-   and Python 3 range helper alongside `SKILL.md`.
-3. Ask Codex to adapt the copy before running it. For example:
+   > Read our build files and CI configuration. Update the refactor-java skill with our JDK,
+   > compile and test commands, lint checks and module boundaries. Identify where to find
+   > PMD and CPD reports or how to run those checks. Only edit the skill for now.
 
-   > Read our build files and CI configuration. Adapt `.agents/skills/refactor-java/SKILL.md`
-   > to use our JDK, compile and test commands, lint checks and module boundaries. Identify
-   > where to get PMD and CPD findings or how to run them. Only edit the skill for now.
+Review and commit the adapted skill, then try a first round.
 
-4. Review and commit the adapted skill so the worktree is clean. In Codex, try
-   `$refactor-java Improve one operation in the invoicing module and run the project's checks.`
+> Use refactor-java to improve one operation in the invoicing module and run the project's checks.
 
 ## Available tools
 

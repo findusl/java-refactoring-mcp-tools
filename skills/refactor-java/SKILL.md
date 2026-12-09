@@ -19,6 +19,8 @@ Run one round per user request. Select the target, make the edits and run the te
 
 Use the fork's router-only refactorings, including Rename. Read the relevant [tool entry](references/intellij-tools.md) on demand. Run one write at a time, [verify its receipt](references/intellij-tools.md#verify-a-write-receipt) against Git and locate the next target on the new revision. For an unindexed source root, check the project import before continuing.
 
+When a name misleads you while tracing the operation, check what it means at its uses, including after updates. Use [Rename](references/intellij-tools.md#java_rename) if the new name resolves that misreading. A rename can be the whole improvement. Stay within code you needed to read and keep established domain terms. Check name-based contracts, including serialized private fields and public parameter names exposed by `-parameters` or framework binding. If compatibility is unclear, prefer a local rename or leave the name alone.
+
 For a cross-class move, trace callers, private helpers, static imports and injected or generated members. Preserve published entry points. Compile after the first cross-class change, then use native follow-ups for intermediate errors. Make small manual changes for unsupported steps or repairs with a known original binding. Commit them separately with ordinary messages before the next MCP write.
 
 Try [Delete Unused](references/intellij-tools.md#java_delete_unused) first. If a lint finding remains, verify why. Fix genuine dead code or narrowly suppress an intentional use in a separate manual commit. Rerun the originating linter and confirm only the intended finding cleared.

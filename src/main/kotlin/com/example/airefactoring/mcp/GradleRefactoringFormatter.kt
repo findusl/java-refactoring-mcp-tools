@@ -47,13 +47,13 @@ internal object GradleRefactoringFormatter {
     }
 
     private fun reportsMissingTask(output: String): Boolean {
-        // Gradle 9 adds a "Selection failed" heading to the Gradle 8 diagnostic. Match the entire
-        // top-level cause so failures inside a plugin, formatter, or dependent task stay visible.
+        // Gradle 9 can prefix the missing-task diagnostic with a selection heading. Match the
+        // entire top-level cause so failures inside a plugin, formatter, or dependent task stay visible.
         val cause = output.replace("\r\n", "\n")
             .substringAfterLast("FAILURE: Build failed with an exception.\n\n* What went wrong:\n", "")
             .substringBefore("\n\n* Try:")
-            .removePrefix("Selection failed\n").trim()
-        return Regex("""Task 'format' not found in root project '.+'(?: and its subprojects)?\.(?: Some candidates are: '.+'\.)?""").matches(cause)
+            .trim()
+        return Regex("""(?:(?:Selection failed|No matches)\n[ \t]*)?Task 'format' not found in root project '.+'(?: and its subprojects)?\.(?: Some candidates are: '.+'\.)?""").matches(cause)
     }
 
     private fun outputTail(path: Path): String = RandomAccessFile(path.toFile(), "r").use { log ->

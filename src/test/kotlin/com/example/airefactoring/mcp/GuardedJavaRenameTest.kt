@@ -265,6 +265,11 @@ class GuardedJavaRenameTest : LightJavaCodeInsightFixtureTestCase() {
         assertNativeOnly(rename("RenamedWidget"))
     }
 
+    fun testMissingGradle97FormatTaskLeavesNativeOnly() {
+        installWrapper(gradleFailure("No matches\n  Task 'format' not found in root project 'example' and its subprojects. Some candidates are: 'rat'."))
+        assertNativeOnly(rename("RenamedWidget"))
+    }
+
     fun testMissingFormatTaskWithBuildSideEffectsHardStops() {
         installWrapper("echo '# during configuration' >> .gitignore\n" + gradleFailure("Task 'format' not found in root project 'example'."))
         val result = rename("RenamedWidget")

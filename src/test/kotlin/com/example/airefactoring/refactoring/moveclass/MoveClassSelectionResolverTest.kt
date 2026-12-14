@@ -72,7 +72,7 @@ class MoveClassSelectionResolverTest : LightJavaCodeInsightFixtureTestCase() {
         assertFailure(res, McpRefactoringErrorCode.UNSUPPORTED_TARGET)
     }
 
-    fun testRejectsNonTopLevelOrNonMovableClass() {
+    fun testNestedClassUsesCurrentPackageAndRequiresAnOuterParameterIfNonStatic() {
         val path = "example/McResolverInner.java"
         mirrorRealFile(path, """
             package example;
@@ -84,8 +84,10 @@ class MoveClassSelectionResolverTest : LightJavaCodeInsightFixtureTestCase() {
         val doc = document(path)
         val innerOff = doc.text.indexOf("class Inner") + "class".length + 1
         val innerRange = range(doc, innerOff, innerOff + 5)
-        val res = resolver.resolve(project, path, innerRange, "example.api")
-        assertFailure(res, McpRefactoringErrorCode.UNSUPPORTED_TARGET)
+        assertFailure(resolver.resolve(project, path, innerRange, "example.api"), McpRefactoringErrorCode.UNSUPPORTED_DESTINATION)
+        assertFailure(resolver.resolve(project, path, innerRange, "example"), McpRefactoringErrorCode.INVALID_PARAMETER_NAME)
+        val res = resolver.resolve(project, path, innerRange, "example", outerParameterName = "owner")
+        assertTrue("Expected a native nested class move, got $res", res is NestedClassMove)
     }
 
     fun testRejectsInvalidTargetPackage() {

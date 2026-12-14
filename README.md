@@ -95,7 +95,9 @@ Review and commit the adapted skill, then try a first round.
 | Change members | `java_make_static`, `java_convert_to_instance_method`, `java_encapsulate_fields`, `java_delete_unused` |
 | Evolve types | `java_extract_interface`, `java_extract_superclass`, `java_pull_members_up`, `java_push_members_down`, `java_use_interface_where_possible`, `java_replace_inheritance_with_delegation` |
 
-See the [tool reference](TOOLS.md) for ranges, responses, Git checks and Delete Unused restrictions.
+Use [`java_move_class`](TOOLS.md#move-class) to move a top-level class to another package or a
+nested type to its own file. See the [tool reference](TOOLS.md) for ranges, responses, Git checks
+and Delete Unused restrictions.
 
 ## Build from source
 

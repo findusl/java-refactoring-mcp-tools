@@ -817,8 +817,11 @@ class JavaRefactorToolset(
         classEndLine: Int,
         @McpDescription("1-based exclusive end column of the class declaration name")
         classEndColumn: Int,
-        @McpDescription("Destination package for the moved class") targetPackage: String,
+        @McpDescription("Destination package. For a nested type, use its current package.") targetPackage: String,
         @McpDescription(CHECKOUT_PATH_DESCRIPTION) checkoutPath: String,
+        @McpDescription("Optional new simple name when moving a nested type to its own file") newClassName: String? = null,
+        @McpDescription("Required only for non-static inner classes. Name of the new constructor parameter for the enclosing instance.")
+        outerParameterName: String? = null,
     ): String = gitProtectedWrite("java_move_class", checkoutPath, pathInProject) { project ->
         moveClassOperation.execute(
             project = project,
@@ -827,6 +830,8 @@ class JavaRefactorToolset(
                 classStartLine, classStartColumn, classEndLine, classEndColumn,
             ),
             targetPackage = targetPackage,
+            newClassName = newClassName,
+            outerParameterName = outerParameterName,
         )
     }
 
@@ -1089,7 +1094,12 @@ class JavaRefactorToolset(
             "Replaces a Java method with a Method Object using IntelliJ's native Replace Method with Method Object refactoring (ExtractMethodObjectProcessor), driven headlessly with no dialog. Use it after reading the target method, choosing the inner-class Method Object name and the object's method name explicitly, and confirming the change is authorized. The method range must exactly select the PsiMethod nameIdentifier (1-based, start inclusive, end exclusive); the method must have a non-empty extractable body or the tool returns NO_EXTRACTABLE_ELEMENTS. The refactoring creates an inner-class Method Object that holds the method's migrated locals as fields plus a method named methodObjectMethodName containing the extracted body; the original public method is kept as a thin delegate, so call sites are preserved by design. The tool never uses direct text edits, patches, WriteCommandAction, or PSI mutation as fallback. Returns ok=true with methodObjectClass, methodObjectMethodName, migratedFieldCount, affectedFiles (sorted), summary, or ok=false with stable code. Always re-read affectedFiles after success."
 
         const val JAVA_MOVE_CLASS_DESCRIPTION =
-            "Moves a single top-level Java class to a target package using IntelliJ's native Move Class refactoring (MoveClassesOrPackagesProcessor), driven headlessly with no dialog. Use it after reading the target class and its referencing files, choosing the destination package explicitly, and confirming the change is authorized. The class range must exactly select the PsiClass nameIdentifier (1-based, start inclusive, end exclusive); the target must be a concrete top-level class (not an inner class, enum, interface, or annotation) and the target package must differ from the current package or the tool returns UNSUPPORTED_TARGET. If a class with the same name already exists in the target package, the tool returns REFACTORING_CONFLICT. The refactoring relocates the class file, rewrites the package declaration, and updates all Java references (imports / qualified names). The tool never uses direct text edits, patches, WriteCommandAction, or PSI mutation as fallback. Returns ok=true with sourceClass, targetPackage, affectedFiles (sorted), summary, or ok=false with stable code. Always re-read affectedFiles after success."
+            "Select the exact class declaration name. Move Class moves a top-level class to a different targetPackage. " +
+                "For a direct nested class, record or enum, use the current package as targetPackage. IntelliJ's " +
+                "Move Inner to Upper Level (MoveInnerProcessor) creates a separate file and optionally renames it " +
+                "with newClassName. Supply outerParameterName only for non-static inner classes, to pass the enclosing " +
+                "instance as the first constructor argument. Check private access, callers and external names. " +
+                "Returns affectedFiles or a structured error. The tool never uses direct text edits."
 
         const val JAVA_EXTRACT_DELEGATE_DESCRIPTION =
             "Extracts selected fields and methods of a single top-level class into a new delegate " +

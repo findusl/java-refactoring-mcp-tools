@@ -4,6 +4,14 @@ Changes to the [findusl fork](https://github.com/findusl/java-refactoring-mcp-to
 [upstream 1.0.5](https://github.com/lihuu/java-refactoring-mcp-tools/tree/33ab53bcde58dd21963a715a425aceb8895a37a1).
 Each release has a matching Git tag and an installable ZIP.
 
+## 1.2.0 — 2026-12-14
+
+### Move nested types to their own files
+
+- Use `java_move_class` with the current package to move a nested class, record or enum to a top-level file. For non-static classes, supply `outerParameterName` to pass the enclosing instance. Use `newClassName` to choose another name.
+- Existing top-level package moves keep their arguments. Refresh your MCP tool schemas and update any local copy of the skill reference to see the new options.
+- Recognize Gradle 9.7's diagnostic for a missing root `format` task. Actual formatting failures still stop the operation.
+
 ## 1.1.1 — 2026-12-07
 
 ### Fixed null checks in Extract Method

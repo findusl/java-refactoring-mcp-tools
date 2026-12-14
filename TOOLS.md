@@ -7,6 +7,32 @@ before choosing the next range. For a declaration, use `java_locate_symbol` with
 `symbolName` and optionally `kindFilter` (`class`, `method`, `field`, `parameter` or `local`).
 For an extraction, select an expression or complete statements instead.
 
+## Move Class
+
+Use `java_locate_symbol` with `kindFilter=class`, then pass the exact name range as
+`classStartLine`, `classStartColumn`, `classEndLine` and `classEndColumn` to `java_move_class`.
+Include `pathInProject`, `targetPackage`, `projectPath` and `checkoutPath` in each call.
+
+| Declaration | Destination | Additional arguments |
+|---|---|---|
+| Top-level class | Another package in the same source root | None |
+| Static nested class, record or enum | A new file in the current package | Optional `newClassName` |
+| Non-static inner class | A new file in the current package | Required `outerParameterName`, optional `newClassName` |
+
+For example, to move `shop.Order.Price` into `shop/Price.java`, select `Price` and pass
+`targetPackage=shop`. For a non-static class, `outerParameterName=order` lets IntelliJ rewrite
+`order.new Price(10)` as `new Price(order, 10)`. The result includes `sourceClass`, `createdClass`
+and, when applicable, `classParameterName`. Check the visibility of the new type, its constructors
+and external references to the original binary name.
+
+Move Inner to Upper Level supports direct members of a top-level type. The tool reports access
+conflicts before writing. For non-static classes, it also declines generic enclosing types,
+`this(...)` constructor chains, instance initializer blocks, nonconstant instance field initializers,
+constructor references and qualified constructions where it cannot establish a non-null receiver.
+IntelliJ stores the enclosing instance even when the moved class never reads it. Removing an unused
+constructor argument can discard evaluation of the original receiver. Recompile and test the result,
+including initialization order.
+
 ## Extract Method input
 
 | Field | Type | Meaning |

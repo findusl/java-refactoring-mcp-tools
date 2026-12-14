@@ -602,8 +602,10 @@ data class McpRefactoringResult private constructor(
             filePath: String,
             sourceClass: String,
             targetPackage: String,
-            affectedFiles: List<String>,
+            affectedFiles: List<String>?,
             summary: String,
+            createdClass: String? = null,
+            outerParameterName: String? = null,
         ) = McpRefactoringResult(
             ok = true,
             operation = "java_move_class",
@@ -611,6 +613,8 @@ data class McpRefactoringResult private constructor(
             projectBasePath = projectBasePath,
             sourceClass = sourceClass,
             targetPackage = targetPackage,
+            createdClass = createdClass,
+            classParameterName = outerParameterName,
             affectedFiles = affectedFiles,
             summary = summary,
         )

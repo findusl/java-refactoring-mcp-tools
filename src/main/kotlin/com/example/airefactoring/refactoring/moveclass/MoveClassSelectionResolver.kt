@@ -29,6 +29,8 @@ class MoveClassSelectionResolver(
         pathInProject: String,
         classRange: SourceRange,
         targetPackage: String,
+        newClassName: String? = null,
+        outerParameterName: String? = null,
     ): MoveClassSelectionResolution {
         // Target package validation
         if (targetPackage.isBlank()) {
@@ -47,12 +49,6 @@ class MoveClassSelectionResolver(
             McpRefactoringErrorCode.INVALID_RANGE,
             "Class range must exactly match a class declaration name.",
         )
-        if (cls.isInterface || cls.isEnum || cls.isAnnotationType) {
-            return failure(McpRefactoringErrorCode.UNSUPPORTED_TARGET, "Only a concrete top-level class can be moved.")
-        }
-        if (cls.containingClass != null) {
-            return failure(McpRefactoringErrorCode.UNSUPPORTED_TARGET, "Inner classes cannot be moved by this tool.")
-        }
         val classFile = cls.containingFile as? PsiJavaFile ?: return failure(
             McpRefactoringErrorCode.NOT_JAVA_FILE,
             "Class file is not Java.",
@@ -66,8 +62,22 @@ class MoveClassSelectionResolver(
             return failure(McpRefactoringErrorCode.OUTSIDE_PROJECT, "Class file outside project content.")
         }
 
-        // Same-package move is a no-op / native rejection; reject here.
-        val currentPackage = classFile.packageName ?: ""
+        val currentPackage = classFile.packageName
+        if (cls.parent !is PsiJavaFile) {
+            if (currentPackage != targetPackage.trim()) {
+                return failure(
+                    McpRefactoringErrorCode.UNSUPPORTED_DESTINATION,
+                    "To create a top-level file, use the nested type's current package '$currentPackage' as targetPackage.",
+                )
+            }
+            return NestedClassMove.prepare(cls, classFile, newClassName, outerParameterName)
+        }
+        if (cls.isInterface || cls.isEnum || cls.isAnnotationType) {
+            return failure(McpRefactoringErrorCode.UNSUPPORTED_TARGET, "Only top-level classes support package moves.")
+        }
+        if (newClassName != null || outerParameterName != null) {
+            return failure(McpRefactoringErrorCode.UNSUPPORTED_TARGET, "Omit newClassName and outerParameterName for a top-level class.")
+        }
         if (currentPackage == targetPackage.trim()) {
             return failure(
                 McpRefactoringErrorCode.UNSUPPORTED_TARGET,

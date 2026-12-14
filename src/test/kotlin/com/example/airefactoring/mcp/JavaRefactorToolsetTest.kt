@@ -79,6 +79,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue("java_introduce_parameter_object missing", "java_introduce_parameter_object" in names)
         assertTrue("java_replace_method_with_method_object missing", "java_replace_method_with_method_object" in names)
         assertTrue("java_move_class missing", "java_move_class" in names)
+        assertFalse("java_move_inner_class" in names)
         assertTrue("java_extract_delegate missing", "java_extract_delegate" in names)
         assertTrue(
             "java_replace_inheritance_with_delegation missing",
@@ -111,7 +112,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "pathInProject", "classStartLine", "classStartColumn", "classEndLine", "classEndColumn",
-                "targetPackage", "checkoutPath", "projectPath",
+                "targetPackage", "checkoutPath", "projectPath", "newClassName", "outerParameterName",
             ),
             descriptor.inputSchema.propertiesSchema.keys,
         )
@@ -123,6 +124,9 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
                 ),
             ),
         )
+        assertFalse("newClassName" in descriptor.inputSchema.requiredProperties)
+        assertFalse("outerParameterName" in descriptor.inputSchema.requiredProperties)
+        assertTrue(descriptor.description.contains("MoveInnerProcessor"))
         assertTrue(descriptor.description.contains("Move Class"))
         assertTrue(descriptor.description.contains("top-level"))
         assertTrue(descriptor.description.contains("affectedFiles"))

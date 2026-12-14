@@ -16,19 +16,19 @@ class MoveClassOperation(
         pathInProject: String,
         classRange: SourceRange,
         targetPackage: String,
+        newClassName: String? = null,
+        outerParameterName: String? = null,
     ): String {
-        val preparation = try {
-            val resolution = smartReadAction(project) {
+        val resolution = try {
+            smartReadAction(project) {
                 resolver.resolve(
                     project = project,
                     pathInProject = pathInProject,
                     classRange = classRange,
                     targetPackage = targetPackage,
+                    newClassName = newClassName,
+                    outerParameterName = outerParameterName,
                 )
-            }
-            when (resolution) {
-                is MoveClassSelectionResolution.Success -> resolution.preparation
-                is MoveClassSelectionResolution.Failure -> return McpRefactoringResult.failure(resolution.code, resolution.message).toJson()
             }
         } catch (e: CancellationException) {
             throw e
@@ -37,7 +37,11 @@ class MoveClassOperation(
         }
 
         return try {
-            val result = executor.move(project, preparation)
+            val result = when (resolution) {
+                is MoveClassSelectionResolution.Failure -> return McpRefactoringResult.failure(resolution.code, resolution.message).toJson()
+                is NestedClassMove -> return resolution.run(project, pathInProject).toJson()
+                is MoveClassSelectionResolution.Success -> executor.move(project, resolution.preparation)
+            }
             McpRefactoringResult.moveClassSuccess(
                 projectBasePath = project.basePath ?: "",
                 filePath = pathInProject,

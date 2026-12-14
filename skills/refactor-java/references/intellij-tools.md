@@ -1,6 +1,6 @@
 # Java refactoring tools for the IntelliJ MCP router
 
-Applies to fork release [1.1.1](https://github.com/findusl/java-refactoring-mcp-tools/releases/tag/v1.1.1), with one read-only locator and 23 Git-aware write tools. Search this file for the exact tool name when preparing a call.
+Applies to fork version 1.2.0, with one read-only locator and 23 Git-aware write tools. Search this file for the exact tool name when preparing a call.
 
 ## Call through the router
 
@@ -109,11 +109,16 @@ Select the exact method declaration name. Inlines supported direct calls and rem
 
 ### java_move_class
 
-Select the name of one top-level Java class and give its destination as a dotted package name. The processor preserves the source root and updates resolved Java usages. Interfaces, enums, annotations and nested classes are outside this tool's supported selection.
+Select the exact declaration name. IntelliJ updates resolved Java usages.
+
+- **Top-level class.** Set `targetPackage` to a different dotted package. Omit both optional arguments.
+- **Nested type.** For a class, record or enum directly inside a top-level type, set `targetPackage` to its current package to move it to its own file. Optionally supply `newClassName`. Check callers, access to private members and references to the old binary name (`Outer$Inner`).
+- **Non-static inner class.** Also supply `outerParameterName` for the enclosing instance. IntelliJ passes it as the first constructor argument and stores it in a field. Check initialization order and the receiver at each construction site. If the field is unused, check for side effects and null checks in the original receiver expression before considering cleanup. Omit this flag for static types.
 
 Before crossing a package boundary, inspect package-private collaborators and tests on both sides. A move that requires exposing internal members or creates a dependency cycle is a reason to reconsider the destination. The processor skips text searches in comments and non-Java files. Search for uses of the old fully qualified name in resources and configuration, and check package-based rules such as Spring component scanning or pointcuts when they apply. Moving a published class also changes the name used by external clients.
 
 - **Required** `pathInProject: string`, `classStartLine: int`, `classStartColumn: int`, `classEndLine: int`, `classEndColumn: int`, `targetPackage: string`, `checkoutPath: string`
+- **Optional** `newClassName: string = null`, `outerParameterName: string = null` (required for non-static inner classes)
 
 ### java_move_instance_method
 

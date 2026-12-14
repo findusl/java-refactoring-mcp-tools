@@ -2,14 +2,25 @@ package com.example.airefactoring.refactoring.extractmethodobject
 
 import com.example.airefactoring.refactoring.NativeRefactoringDocumentPersistence
 import com.example.airefactoring.refactoring.NativeRefactoringDocumentPersister
-import com.intellij.openapi.application.readAction
-import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.readAction
+import com.intellij.openapi.command.CommandProcessor
 import com.intellij.openapi.project.Project
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiModifier
+import com.intellij.psi.search.LocalSearchScope
+import com.intellij.psi.search.searches.ReferencesSearch
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.refactoring.extractMethod.PrepareFailedException
 import com.intellij.refactoring.extractMethodObject.ExtractMethodObjectHandler
 import com.intellij.refactoring.extractMethodObject.ExtractMethodObjectProcessor
+import com.intellij.refactoring.rename.HeadlessRenameProcessor
+import com.intellij.refactoring.rename.HeadlessRenameResult
+import com.intellij.refactoring.rename.ReadOnlyUsagePolicy
+import com.intellij.usageView.UsageInfo
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,36 +29,29 @@ class IntellijExtractMethodObjectExecutor internal constructor(
     private val documentPersistence: NativeRefactoringDocumentPersister = NativeRefactoringDocumentPersistence(),
 ) : ExtractMethodObjectExecutor {
 
-    /** Prepared native processor + extract processor, built off-EDT. */
-    private data class PreparedNative(
-        val processor: ExtractMethodObjectProcessor,
-        val extractProcessor: com.intellij.refactoring.extractMethodObject.ExtractMethodObjectProcessor.MyExtractMethodProcessor,
-    )
+    private class HeadlessProcessor(
+        project: Project,
+        private val original: PsiMethod,
+        className: String,
+    ) : ExtractMethodObjectProcessor(project, null, original.body!!.statements, className) {
+        // The superclass also queues private helpers for a second, interactive move. Only
+        // the original method should reference the temporary method made by Extract Method.
+        override fun findUsages(): Array<UsageInfo> =
+            ReferencesSearch.search(method, LocalSearchScope(original), false).findAll()
+                .map { UsageInfo(it.element) }.toTypedArray()
+    }
 
     override suspend fun replace(
         project: Project,
         preparation: ExtractMethodObjectPreparation,
     ): ExtractMethodObjectExecutionResult = withContext(Dispatchers.EDT) {
-        val method = requireCurrentMethod(preparation)
-
-        // Freshness: the method text must be unchanged since resolution.
-        if (method.text != preparation.methodTextSnapshot) {
-            throw ExtractMethodObjectPreparationException(
-                "The method changed before the native refactoring could run.",
-            )
-        }
-
-        // Processor construction and prepare() touch file/stub indexes and resolve types, which are
-        // slow operations; run them off-EDT in a read action. The native mutation itself stays on EDT.
-        val prepared: PreparedNative = withContext(Dispatchers.Default) {
+        val processor = withContext(Dispatchers.Default) {
             readAction {
-                val processor = ExtractMethodObjectProcessor(
-                    project,
-                    null,
-                    method.body!!.statements,
-                    preparation.methodObjectClassName,
-                )
+                val method = requireCurrentMethod(preparation)
+                val owner = checkNotNull(method.containingClass)
+                val processor = HeadlessProcessor(project, method, preparation.methodObjectClassName)
                 processor.setCreateInnerClass(true)
+                processor.setPreviewUsages(false)
                 val ep = processor.getExtractProcessor()
                 ep.setShowErrorDialogs(false)
                 ep.setPreviewSupported(false)
@@ -63,43 +67,73 @@ class IntellijExtractMethodObjectExecutor internal constructor(
                         e,
                     )
                 }
-                ep.setMethodName(preparation.methodObjectMethodName)
+                // This name is for a temporary method on the owner. IDEA always generates
+                // invoke() inside the method object, regardless of this setting.
+                val temporary = generateSequence(0) { it + 1 }.map { "extractedMethodObject$it" }
+                    .first { owner.findMethodsByName(it, true).isEmpty() }
+                ep.setMethodName(temporary)
                 ep.setDataFromInputVariables()
-                PreparedNative(processor, ep)
+                processor
             }
         }
 
-        val command = Runnable {
-            try {
-                ExtractMethodObjectHandler.extractMethodObject(
-                    project,
-                    null,
-                    prepared.processor,
-                    prepared.extractProcessor,
-                )
-            } catch (e: Exception) {
-                if (isConflict(e)) {
-                    throw ExtractMethodObjectConflictException(
-                        e.message ?: "Refactoring conflict.",
-                        e,
-                    )
+        val method = requireCurrentMethod(preparation)
+        val owner = checkNotNull(method.containingClass)
+        val helpers = owner.methods.filter { it != method && it.isPhysical && it.hasModifierProperty(PsiModifier.PRIVATE) }
+        val documents = PsiDocumentManager.getInstance(project)
+        var outcome: Result<Unit>? = null
+        CommandProcessor.getInstance().executeCommand(project, {
+            outcome = runCatching {
+                ExtractMethodObjectHandler.extractMethodObject(project, null, processor, processor.extractProcessor)
+                documents.commitAllDocuments()
+                val entry = delegatedMethod(method, processor.innerClass, preparation.methodObjectClassName)
+                if (entry.name != preparation.methodObjectMethodName) {
+                    renameEntry(project, entry, preparation.methodObjectMethodName)
+                    documents.commitAllDocuments()
                 }
-                throw e
             }
-            documentPersistence.persist(project, preparation.affectedVirtualFiles)
-        }
+        }, "Replace Method with Method Object", null)
+        checkNotNull(outcome).getOrThrow()
 
-        if (ApplicationManager.getApplication().isDispatchThread) {
-            command.run()
-        } else {
-            ApplicationManager.getApplication().invokeAndWait(command)
+        val entry = delegatedMethod(method, processor.innerClass, preparation.methodObjectClassName)
+        check(entry.name == preparation.methodObjectMethodName) {
+            "IntelliJ generated '${entry.name}' instead of '${preparation.methodObjectMethodName}'."
         }
+        check(helpers.all { it.isValid && it.containingClass == owner }) {
+            "IntelliJ unexpectedly removed private members from the original class."
+        }
+        documentPersistence.persist(project, preparation.affectedVirtualFiles)
+        buildResult(project, method, preparation, entry)
+    }
 
-        buildResult(project, method, preparation)
+    private fun delegatedMethod(original: PsiMethod, inner: PsiClass?, expectedClass: String): PsiMethod {
+        check(inner != null && inner.isValid && inner.name == expectedClass && inner.containingClass == original.containingClass) {
+            "IntelliJ did not create the requested method object '$expectedClass'."
+        }
+        return PsiTreeUtil.findChildrenOfType(original.body, PsiMethodCallExpression::class.java)
+            .mapNotNull { it.resolveMethod() }
+            .singleOrNull { it.containingClass == inner && it.parameterList.isEmpty }
+            ?: error("The original method does not delegate to a unique entry method on '$expectedClass'.")
+    }
+
+    private fun renameEntry(project: Project, entry: PsiMethod, name: String) {
+        val analysis = HeadlessRenameProcessor.analyze(project, entry, name, ReadOnlyUsagePolicy.REFUSE, false)
+        val result = if (analysis is HeadlessRenameResult.Planned) {
+            check(analysis.plan.affectedFiles.all { it == entry.containingFile.virtualFile }) {
+                "Renaming the generated method would change another file."
+            }
+            analysis.plan.apply()
+        } else analysis
+        when (result) {
+            is HeadlessRenameResult.Applied -> Unit
+            is HeadlessRenameResult.Refused -> throw ExtractMethodObjectConflictException(result.conflicts.joinToString { it.description })
+            is HeadlessRenameResult.Failed -> error(result.detail ?: result.kind.name)
+            is HeadlessRenameResult.Planned -> error("IntelliJ did not apply the rename plan.")
+        }
     }
 
     private fun requireCurrentMethod(preparation: ExtractMethodObjectPreparation): PsiMethod {
-        val method = preparation.methodPointer.element?.takeIf { it.isValid }
+        val method = preparation.methodPointer.element?.takeIf { it.isValid && it.text == preparation.methodTextSnapshot }
             ?: throw ExtractMethodObjectPreparationException(
                 "The method changed before the native refactoring could run.",
             )
@@ -110,15 +144,10 @@ class IntellijExtractMethodObjectExecutor internal constructor(
         project: Project,
         method: PsiMethod,
         preparation: ExtractMethodObjectPreparation,
+        entry: PsiMethod,
     ): ExtractMethodObjectExecutionResult {
-        val containing = method.containingClass
-        val methodObjectClass = if (containing != null) {
-            "${containing.qualifiedName}.${preparation.methodObjectClassName}"
-        } else {
-            preparation.methodObjectClassName
-        }
-        val inner = containing?.innerClasses?.firstOrNull { it.name == preparation.methodObjectClassName }
-        val migratedFieldCount = inner?.fields?.size ?: 0
+        val inner = checkNotNull(entry.containingClass)
+        val methodObjectClass = inner.qualifiedName ?: checkNotNull(inner.name)
 
         val basePath = project.basePath?.let { Path.of(it).toAbsolutePath().normalize() }
         val affectedRel = preparation.affectedVirtualFiles
@@ -138,17 +167,11 @@ class IntellijExtractMethodObjectExecutor internal constructor(
         return ExtractMethodObjectExecutionResult(
             methodName = method.name,
             methodObjectClass = methodObjectClass,
-            methodObjectMethodName = preparation.methodObjectMethodName,
-            migratedFieldCount = migratedFieldCount,
+            methodObjectMethodName = entry.name,
+            migratedFieldCount = inner.fields.size,
+            movedHelpers = emptyList(),
             affectedFiles = affectedRel,
-            summary = "Replaced method '${method.name}' with method object '$methodObjectClass'.",
+            summary = "'${method.name}' now delegates to '$methodObjectClass.${entry.name}()'. Helpers stayed in place.",
         )
-    }
-
-    private fun isConflict(e: Throwable): Boolean {
-        if (e.javaClass.simpleName == "ConflictsInTestsException") return true
-        if (e.message?.contains("conflict", ignoreCase = true) == true) return true
-        val cause = e.cause
-        return cause != null && cause.javaClass.simpleName == "ConflictsInTestsException"
     }
 }

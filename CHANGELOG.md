@@ -4,6 +4,14 @@ Changes to the [findusl fork](https://github.com/findusl/java-refactoring-mcp-to
 [upstream 1.0.5](https://github.com/lihuu/java-refactoring-mcp-tools/tree/33ab53bcde58dd21963a715a425aceb8895a37a1).
 Each release has a matching Git tag and an installable ZIP.
 
+## 1.2.1 — 2026-12-14
+
+### Fixed unattended Replace Method with Method Object
+
+- `java_replace_method_with_method_object` keeps private helpers in the original class, including helpers used only by the extracted code. IntelliJ no longer asks which helpers to move. The result reports `movedHelpers: []`.
+- The tool now applies `methodObjectMethodName` with native Rename and verifies that the original method calls the requested method on the new class. Both steps share one refactoring commit and one Undo.
+- Existing calls need no argument changes. Earlier versions could report the requested name while generating `invoke()`. Check earlier extractions before relying on their reported names.
+
 ## 1.2.0 — 2026-12-14
 
 ### Move nested types to their own files

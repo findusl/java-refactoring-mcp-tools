@@ -38,6 +38,7 @@ class ExtractMethodObjectOperationTest : BasePlatformTestCase() {
                 methodObjectClass = "example.OrderService.PriceObject",
                 methodObjectMethodName = "invoke",
                 migratedFieldCount = 2,
+                movedHelpers = emptyList(),
                 affectedFiles = listOf("a/Service.java"),
                 summary = "Replaced method 'price' with method object 'example.OrderService.PriceObject'.",
             ).toJson()
@@ -46,6 +47,7 @@ class ExtractMethodObjectOperationTest : BasePlatformTestCase() {
         assertEquals("example.OrderService.PriceObject", json["methodObjectClass"]!!.jsonPrimitive.content)
         assertEquals("invoke", json["methodObjectMethodName"]!!.jsonPrimitive.content)
         assertEquals(2, json["migratedFieldCount"]!!.jsonPrimitive.content.toInt())
+        assertEquals("[]", json["movedHelpers"].toString())
         assertTrue(json.containsKey("affectedFiles"))
         assertTrue(json.containsKey("summary"))
     }
@@ -58,7 +60,7 @@ class ExtractMethodObjectOperationTest : BasePlatformTestCase() {
                 preparation: ExtractMethodObjectPreparation,
             ): ExtractMethodObjectExecutionResult {
                 executorCalled = true
-                return ExtractMethodObjectExecutionResult("m", "c", "invoke", 0, emptyList(), "s")
+                return ExtractMethodObjectExecutionResult("m", "c", "invoke", 0, emptyList(), "s", emptyList())
             }
         }
         mirrorRealFile("example/OpFailService.java", "package example; public class OpFailService { public void foo(){ System.out.println(1); } }")
@@ -146,6 +148,7 @@ class ExtractMethodObjectOperationTest : BasePlatformTestCase() {
                 methodObjectClass = "example.OrderService.PriceObject",
                 methodObjectMethodName = "invoke",
                 migratedFieldCount = 2,
+                movedHelpers = emptyList(),
                 affectedFiles = listOf("a/Service.java"),
                 summary = "ok",
             ).toJson()
@@ -157,6 +160,7 @@ class ExtractMethodObjectOperationTest : BasePlatformTestCase() {
         assertFalse(fail.containsKey("methodObjectClass"))
         assertFalse(fail.containsKey("methodObjectMethodName"))
         assertFalse(fail.containsKey("migratedFieldCount"))
+        assertFalse(fail.containsKey("movedHelpers"))
     }
 
     private fun rangeFor(path: String, methodName: String): SourceRange {

@@ -47,6 +47,7 @@ class ExtractMethodObjectOperation(
                 methodObjectClass = result.methodObjectClass,
                 methodObjectMethodName = result.methodObjectMethodName,
                 migratedFieldCount = result.migratedFieldCount,
+                movedHelpers = result.movedHelpers,
                 affectedFiles = result.affectedFiles,
                 summary = result.summary,
             ).toJson()

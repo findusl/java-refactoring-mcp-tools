@@ -1,6 +1,6 @@
 # Java refactoring tools for the IntelliJ MCP router
 
-Applies to fork version 1.2.0, with one read-only locator and 23 Git-aware write tools. Search this file for the exact tool name when preparing a call.
+Applies to fork version 1.2.1, with one read-only locator and 23 Git-aware write tools. Search this file for the exact tool name when preparing a call.
 
 ## Call through the router
 
@@ -159,7 +159,7 @@ Select the method declaration name and supply a nonempty, duplicate-free list of
 
 ### java_replace_method_with_method_object
 
-Select the method declaration name. Give the new inner class and its extracted method distinct, meaningful names. The original method delegates to the method object.
+Select the method declaration name. Give the new inner class and its extracted method distinct, meaningful names. The original method delegates to the verified entry method. Private helpers stay on the original class (`movedHelpers: []`).
 
 - **Required** `pathInProject: string`, `methodStartLine: int`, `methodStartColumn: int`, `methodEndLine: int`, `methodEndColumn: int`, `methodObjectClassName: string`, `methodObjectMethodName: string`, `checkoutPath: string`
 

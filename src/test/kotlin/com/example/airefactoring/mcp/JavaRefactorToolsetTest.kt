@@ -209,6 +209,7 @@ class JavaRefactorToolsetTest : BasePlatformTestCase() {
         assertTrue(descriptor.description.contains("Replace Method with Method Object"))
         assertTrue(descriptor.description.contains("inner-class"))
         assertTrue(descriptor.description.contains("call sites are preserved"))
+        assertTrue(descriptor.description.contains("movedHelpers"))
         assertTrue(descriptor.description.contains("affectedFiles"))
         assertTrue(descriptor.description.contains("The tool never uses direct text edits"))
     }

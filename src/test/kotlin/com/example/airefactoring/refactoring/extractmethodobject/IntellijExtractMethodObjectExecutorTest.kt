@@ -10,6 +10,8 @@ import com.intellij.openapi.ui.TestDialogManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.dispatchAllEventsInIdeEventQueue
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase
@@ -83,6 +85,82 @@ class IntellijExtractMethodObjectExecutorTest : LightJavaCodeInsightFixtureTestC
         }
         PsiDocumentManager.getInstance(project).commitAllDocuments()
         before.forEach { (p, txt) -> assertEquals(p, txt, documentText(p)) }
+    }
+
+    fun testExclusivePrivateHelperStaysInOwnerAndRequestedNameResolvesAfterOneCommand() {
+        val path = "example/RowReader.java"
+        val before = """
+            package example;
+            public class RowReader {
+                public int readRow(int row) {
+                    validate(row);
+                    return row + 1;
+                }
+                private void validate(int row) {
+                    if (row < 0) throw new IllegalArgumentException();
+                }
+            }
+        """.trimIndent()
+        mirrorRealFile(path, before)
+        com.intellij.testFramework.IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val prep = resolve(path, "readRow", "RowParser", "parseRow")
+        val result = runExecutorWithNoDialog {
+            IntellijExtractMethodObjectExecutor().replace(project, prep)
+        }
+        val original = prep.methodPointer.element!!
+        val owner = original.containingClass!!
+        val inner = owner.findInnerClassByName("RowParser", false)!!
+        val after = documentText(path)
+        // Stock IntelliJ moves all candidates in unit tests and asks in a regular IDE.
+        assertTrue(after, owner.findMethodsByName("validate", false).size == 1)
+        assertTrue(after, inner.findMethodsByName("validate", false).isEmpty())
+        assertTrue(after, inner.findMethodsByName("invoke", false).isEmpty())
+        val entry = inner.findMethodsByName("parseRow", false).single()
+        assertEquals(entry.name, result.methodObjectMethodName)
+        assertTrue(result.movedHelpers.isEmpty())
+        assertEquals(entry, PsiTreeUtil.findChildOfType(original.body, PsiMethodCallExpression::class.java)!!.resolveMethod())
+        assertEquals(owner, PsiTreeUtil.findChildOfType(entry.body, PsiMethodCallExpression::class.java)!!.resolveMethod()!!.containingClass)
+        assertEquals(after, Files.readString(Path.of(project.basePath!!, path)))
+        val previous = TestDialogManager.setTestDialog(TestDialog.OK)
+        try {
+            UndoManager.getInstance(project).undo(null)
+        } finally {
+            TestDialogManager.setTestDialog(previous)
+        }
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
+        assertEquals(before, documentText(path))
+    }
+
+    fun testStaticNoArgumentMethodKeepsOverloadsAndExistingNameOnOwner() {
+        val path = "example/StaticReader.java"
+        mirrorRealFile(path, """
+            package example;
+            public class StaticReader {
+                public static int readRow() { return normalize(1) + normalize(2L); }
+                private static int normalize(int row) { return row; }
+                private static int normalize(long row) { return 2; }
+                public static int other() { return normalize(42); }
+                public static int parseRow() { return 99; }
+                private static int extractedMethodObject0() { return 100; }
+            }
+        """.trimIndent())
+        com.intellij.testFramework.IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val prep = resolve(path, "readRow", "RowParser", "parseRow")
+        val result = runExecutorWithNoDialog {
+            IntellijExtractMethodObjectExecutor().replace(project, prep)
+        }
+        val original = prep.methodPointer.element!!
+        val owner = original.containingClass!!
+        val entry = owner.findInnerClassByName("RowParser", false)!!.findMethodsByName("parseRow", false).single()
+        assertEquals(entry, PsiTreeUtil.findChildOfType(original.body, PsiMethodCallExpression::class.java)!!.resolveMethod())
+        assertTrue(owner.findMethodsByName("parseRow", false).single().text.contains("return 99"))
+        assertTrue(owner.findMethodsByName("extractedMethodObject0", false).single().text.contains("return 100"))
+        val helpers = owner.findMethodsByName("normalize", false)
+        assertEquals(2, helpers.size)
+        assertEquals(helpers.toSet(), PsiTreeUtil.findChildrenOfType(entry.body, PsiMethodCallExpression::class.java)
+            .map { it.resolveMethod() }.toSet())
+        assertTrue(result.movedHelpers.isEmpty())
+        assertEquals("parseRow", result.methodObjectMethodName)
     }
 
     fun testRejectsStaleMethodSnapshotBeforeMutation() {

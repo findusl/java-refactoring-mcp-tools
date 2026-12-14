@@ -99,6 +99,32 @@ class ExtractMethodObjectSelectionResolverTest : LightJavaCodeInsightFixtureTest
         assertFailure(resolver.resolve(project, path, range, "Good", "1bad"), McpRefactoringErrorCode.INVALID_METHOD_NAME)
     }
 
+    fun testRejectsExistingClassAndShadowingBeforeExtraction() {
+        val path = "example/Reader.java"
+        val before = """
+            package example;
+            class Reader {
+                int readRow() { return validate(); }
+                int process() { return invoke(); }
+                private int validate() { return 1; }
+                private int invoke() { return 2; }
+                class Parser {}
+            }
+        """.trimIndent()
+        mirrorRealFile(path, before)
+        com.intellij.testFramework.IndexingTestUtil.waitUntilIndexesAreReady(project)
+        fun conflict(method: String, type: String, entry: String) {
+            val result = resolver.resolve(project, path, rangeForMethod(path, method), type, entry)
+            assertFailure(result, McpRefactoringErrorCode.REFACTORING_CONFLICT)
+            assertEquals(before, document(path).text)
+        }
+        conflict("readRow", "Parser", "parse")
+        conflict("readRow", "Reader", "parse")
+        conflict("readRow", "RowParser", "validate")
+        conflict("readRow", "RowParser", "getClass")
+        conflict("process", "RowParser", "parse")
+    }
+
     fun testRejectsReadOnlyMethodFile() {
         val path = "example/MoResolverReadOnly.java"
         val vf = mirrorRealFile(path, """

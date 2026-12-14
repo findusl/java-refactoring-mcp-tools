@@ -10,6 +10,7 @@ import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiNameHelper
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.util.PsiTreeUtil
@@ -78,6 +79,29 @@ class ExtractMethodObjectSelectionResolver(
             )
         }
 
+        val className = methodObjectClassName.trim()
+        val entryName = methodObjectMethodName.trim()
+        val owner = method.containingClass ?: return failure(McpRefactoringErrorCode.UNSUPPORTED_TARGET, "No containing class.")
+        if (owner.findInnerClassByName(className, false) != null ||
+            generateSequence(owner) { it.containingClass }.any { it.name == className }
+        ) {
+            return failure(McpRefactoringErrorCode.REFACTORING_CONFLICT, "Class '$className' already exists in this scope.")
+        }
+        // The new zero-argument entry must not override Object or capture a call that
+        // should still resolve on the owner, even during the intermediate invoke() step.
+        if (entryName in setOf("clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait")) {
+            return failure(McpRefactoringErrorCode.REFACTORING_CONFLICT, "'$entryName()' conflicts with java.lang.Object.")
+        }
+        val shadowed = PsiTreeUtil.findChildrenOfType(body, PsiMethodCallExpression::class.java)
+            .map { it.methodExpression }
+            .firstOrNull { it.qualifierExpression == null && (it.referenceName == "invoke" || it.referenceName == entryName) }
+        if (shadowed != null) {
+            return failure(
+                McpRefactoringErrorCode.REFACTORING_CONFLICT,
+                "The method object could capture the unqualified call to '${shadowed.referenceName}'.",
+            )
+        }
+
         // The Method Object is an inner class of the same file and call sites are preserved by
         // delegation, so the only affected file is the method's own file.
         val affectedFiles: Set<VirtualFile> = setOf(methodVf)
@@ -88,8 +112,8 @@ class ExtractMethodObjectSelectionResolver(
             ExtractMethodObjectPreparation(
                 methodPointer = methodPointer,
                 methodTextSnapshot = method.text,
-                methodObjectClassName = methodObjectClassName.trim(),
-                methodObjectMethodName = methodObjectMethodName.trim(),
+                methodObjectClassName = className,
+                methodObjectMethodName = entryName,
                 affectedVirtualFiles = affectedFiles,
             )
         )

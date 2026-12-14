@@ -103,6 +103,7 @@ data class McpRefactoringResult private constructor(
     val methodObjectClass: String? = null,
     val methodObjectMethodName: String? = null,
     val migratedFieldCount: Int? = null,
+    val movedHelpers: List<String>? = null,
     val createdClass: String? = null,
     val delegateFieldName: String? = null,
     val summary: String? = null,
@@ -582,6 +583,7 @@ data class McpRefactoringResult private constructor(
             methodObjectClass: String,
             methodObjectMethodName: String,
             migratedFieldCount: Int,
+            movedHelpers: List<String>,
             affectedFiles: List<String>,
             summary: String,
         ) = McpRefactoringResult(
@@ -593,6 +595,7 @@ data class McpRefactoringResult private constructor(
             methodObjectClass = methodObjectClass,
             methodObjectMethodName = methodObjectMethodName,
             migratedFieldCount = migratedFieldCount,
+            movedHelpers = movedHelpers,
             affectedFiles = affectedFiles,
             summary = summary,
         )

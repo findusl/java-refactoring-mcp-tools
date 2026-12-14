@@ -33,6 +33,21 @@ IntelliJ stores the enclosing instance even when the moved class never reads it.
 constructor argument can discard evaluation of the original receiver. Recompile and test the result,
 including initialization order.
 
+## Replace Method with Method Object
+
+For `java_replace_method_with_method_object`, select the original method's name with the
+`methodStartLine`, `methodStartColumn`, `methodEndLine` and `methodEndColumn` range. Supply
+`methodObjectClassName` for the new inner class and `methodObjectMethodName` for its entry method.
+For example, `RowParser` and `parseRow` can turn the original method into a call to
+`new RowParser(row).parseRow()`.
+
+Private helpers stay in their original class even if only the extracted code calls them.
+The result includes `movedHelpers: []`, the verified method name and the generated class.
+IntelliJ initially generates `invoke()`. Native Rename applies a different requested name in the
+same commit and Undo. Choose a name that avoids unqualified calls inside the body. The tool
+refuses possible shadowing by either entry name, duplicate class names and clashes with
+zero-argument methods on `Object` before writing.
+
 ## Extract Method input
 
 | Field | Type | Meaning |

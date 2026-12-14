@@ -19,6 +19,7 @@ data class ExtractMethodObjectExecutionResult(
     val migratedFieldCount: Int,
     val affectedFiles: List<String>,
     val summary: String,
+    val movedHelpers: List<String>,
 )
 
 class ExtractMethodObjectPreparationException(message: String, cause: Throwable? = null) :
